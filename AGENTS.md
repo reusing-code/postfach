@@ -4,7 +4,7 @@ This file provides guidance to AI coding agents when working with code in this r
 
 ## Documentation maintenance
 
-Keep the root `README.md` a short product overview and quick start. Document endpoint changes in `docs/api.md`, operator settings in `docs/self-hosting.md`, and development setup in `docs/development.md`. Check the root, `backend/` and `frontend/` `AGENTS.md` files for changes to architecture, routes, the storage schema or dependencies. Docs for a feature ship in the same commit as the feature.
+Keep the root `README.md` a short product overview and quick start. Document endpoint changes in `docs/api.md`, operator settings in `docs/self-hosting.md`, development setup in `docs/development.md`, and CI publication and releases in `docs/releases.md`. Check the root, `backend/` and `frontend/` `AGENTS.md` files for changes to architecture, routes, the storage schema or dependencies. Docs for a feature ship in the same commit as the feature.
 
 ## Prerequisites
 
@@ -23,7 +23,7 @@ Keep the root `README.md` a short product overview and quick start. Document end
 - `task ci:backend` — Backend tests + lint
 - `task ci:frontend` — Frontend lint + tests + build
 - `task build` — Build the Docker image `postfach` (passes `BUN_VERSION` from `frontend/package.json` and `GO_VERSION` from `backend/go.mod`; a plain `docker build` needs both as `--build-arg`)
-- `task up` / `task down` — Build and start / stop with Docker Compose
+- `task up` / `task down` — Start / stop the published image with Docker Compose
 
 See `frontend/AGENTS.md` and `backend/AGENTS.md` for per-project commands.
 
@@ -32,21 +32,23 @@ See `frontend/AGENTS.md` and `backend/AGENTS.md` for per-project commands.
 - `frontend/` — React 19 + TypeScript SPA (Vite, TanStack Router/Query, shadcn/ui, i18next)
 - `backend/` — Go API server and CLI (`cmd/postfach`: stdlib `net/http`, slog, Prometheus)
 - `Dockerfile` — Multi-stage build: frontend (Bun) → backend (Go, `CGO_ENABLED=0`) → Alpine runtime, non-root, entrypoint `/app/postfach`
-- `compose.yml` — Single-service deployment with a named volume on `/app/data`; uses the locally built image
+- `compose.yml` — Single-service deployment of the published image `ghcr.io/reusing-code/postfach` with a named volume on `/app/data`
 - `.forgejo/workflows/ci.yml` — CI (Forgejo Actions), see below
-- `ci/` — CI helpers (`ci/versions`, `ci/retry`)
+- `ci/` — CI image (`ci/Dockerfile`) and helper scripts (`ci/versions`, `ci/retry`, `ci/base-images`, `ci/release-notes`, `ci/publish-release`)
 - `.tool-versions` — golangci-lint version pin
-- `docs/` — `api.md`, `self-hosting.md`, `development.md`
+- `docs/` — `api.md`, `self-hosting.md`, `development.md`, `releases.md`
 
 ## CI
 
-Tool versions have one source each: Go in `backend/go.mod`, Bun in `engines.bun` (`frontend/package.json`), golangci-lint in `.tool-versions`. `ci/versions` prints them. The workflow runs on pushes to `main` and on PRs to `main`:
+Tool versions have one source each: Go in `backend/go.mod`, Bun in `engines.bun` (`frontend/package.json`), golangci-lint in `.tool-versions`. `ci/versions` reads them and derives the CI image tag (`go<go>-bun<bun>-lint<lint>-<sha256 of ci/Dockerfile, 7 chars>`). The workflow runs on pushes to `main`, on `v*` tags and on PRs to `main`. Setup (secrets, push mirror, ghcr.io visibility, package cleanup) is in [docs/releases.md](docs/releases.md).
 
-- `versions` (`alpine`) reads the versions for the other jobs.
-- `backend` (`golang:<go>`, `GOTOOLCHAIN=local`): `go mod download`, installs golangci-lint, `go test ./...`, `golangci-lint run ./...`.
-- `frontend` (`oven/bun:<bun>`): `bun install --frozen-lockfile`, `bun run lint`, `bun run test`, `bun run build`.
+- `ci-image` runs in `docker:<ver>-cli` and pushes `forgejo.reusing.dev/tobi/postfach-ci:<tag>` only if the tag is missing (needs the `PACKAGES_TOKEN` secret, a token with `write:package`; the automatic job token cannot push packages). The image has Go, Bun, golangci-lint, the docker CLI with buildx, and jq.
+- `frontend` and `backend` run inside that image with no `uses:` steps: a shallow `git fetch` of `$GITHUB_SHA` with the job token, `GOTOOLCHAIN=local`, dependency downloads wrapped in `ci/retry`. No cache volumes (they would need `postfach-*` in the runner's `container.valid_volumes`). The frontend job runs lint, the tests (Bun runs Vitest; the image has no Node) and the build.
+- `docker` (pushes to `main` and `v*` tags only) builds with `docker buildx build` on the dind's default builder and pushes to `forgejo.reusing.dev/tobi/postfach` (`PACKAGES_TOKEN`). It first pulls the base images listed by `ci/base-images` (the Dockerfile's `FROM` lines with the version build args substituted), each with a warning and fallback to the cached image if the pull fails. Tags: `sha-<7>`, the branch name, and for `vX.Y.Z` tags `X.Y.Z`, `X.Y`, `latest` (pre-release tags only get their version).
+- `mirror-ghcr` copies that digest unchanged to `ghcr.io/reusing-code/postfach` with the same tags and checks the digest (`GHCR_TOKEN`, user `reusing-code`). `compose.yml` pulls from ghcr.io; if ghcr.io is down, re-run only this job.
+- `release` (`v*` tags only, after `mirror-ghcr`, so a release only appears once its image is pullable) runs `ci/publish-release`: it creates the Forgejo release if there is none (title = tag, text = message of an annotated tag) and appends `ci/release-notes` (commits since the previous `v*` tag, image, compare link) after the marker `<!-- postfach:changes -->`; then it waits up to 10 minutes for the push mirror to bring the tag to GitHub and creates the same release on `reusing-code/postfach` (`GH_RELEASE_TOKEN`). A re-run adds nothing; drafts are left alone.
 
-Jobs use no `uses:` steps: a shallow `git fetch` of `$GITHUB_SHA` with the job token. Downloads are wrapped in `ci/retry`. No image is built or published.
+To bump a tool, change its source; the next run builds a new CI image. Change `ci/Dockerfile` (e.g. the `DOCKER_VERSION` default) for anything else in the image.
 
 ## Architecture overview
 

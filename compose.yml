@@ -1,8 +1,8 @@
 services:
   postfach:
-    # Built locally with `task build`.
-    image: postfach:latest
-    pull_policy: never
+    # Published by CI (docs/releases.md); X.Y follows the patch releases.
+    # For a locally built image (`task build`) use postfach:latest.
+    image: ghcr.io/reusing-code/postfach:0.1
     ports:
       - "8080:8080"
     volumes:

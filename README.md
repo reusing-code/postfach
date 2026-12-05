@@ -18,11 +18,10 @@ Postfach is a Go server with an embedded SQLite database (full-text search with 
 
 ## Quick start
 
-You need Docker with Compose, [Task](https://taskfile.dev) and Bun (only for the image build's version lookup).
+You need Docker with Compose. The image is published as `ghcr.io/reusing-code/postfach`.
 
 ```sh
-git clone <this repository> postfach && cd postfach
-task build                      # builds the image "postfach"
+curl -fsSLO https://raw.githubusercontent.com/reusing-code/postfach/main/compose.yml
 umask 077
 printf 'JWT_SECRET=%s\nENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -base64 32)" > .env
 docker compose up -d
@@ -35,6 +34,7 @@ Open http://localhost:8080, create your account (sign-up closes after the first 
 - [Self-hosting](docs/self-hosting.md): configuration, reverse proxy, Gmail, importing from Mailstore Home, backing up Postfach, metrics
 - [REST API](docs/api.md)
 - [Development](docs/development.md)
+- [Publishing a release](docs/releases.md)
 
 ## Planned
 

@@ -24,7 +24,7 @@ Each tool version has one source; CI (`.forgejo/workflows/ci.yml`) and the Docke
 - `task dev:clean-db`: delete `backend/data`.
 - `task ci`: everything CI runs: `go test ./...` and `golangci-lint run ./...` in `backend/`, `bun run lint`, `bun run test` and `bun run build` in `frontend/`. Run it before every commit.
 - `task ci:backend`, `task ci:frontend`: one side only, while iterating. Single packages or files: `cd backend && go test ./internal/<pkg>/...`, `cd frontend && bun run test -- <file>`.
-- `task build`: the Docker image `postfach`. `task up` / `task down`: Docker Compose.
+- `task build`: the Docker image `postfach`, built locally. `task up` / `task down`: Docker Compose with the published image in [compose.yml](../compose.yml). For tags, the mirror and CI publication, see [Publishing a release](releases.md).
 - Import `.eml` files into the dev data directory:
 
   ```sh

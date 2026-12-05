@@ -3,44 +3,91 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
 
+env:
+  IMAGE: forgejo.reusing.dev/tobi/postfach
+  MIRROR_IMAGE: ghcr.io/reusing-code/postfach
+  CI_IMAGE: forgejo.reusing.dev/tobi/postfach-ci
+
 jobs:
-  # Reads the tool versions from their single sources (backend/go.mod,
-  # frontend/package.json, .tool-versions) for the job images below.
-  versions:
+  # Builds the CI image only when its tag (tool versions + ci/Dockerfile hash)
+  # is missing from the registry; frontend/backend run in it.
+  ci-image:
     runs-on: docker
     container:
-      image: alpine:3.24
+      image: docker:29.9.3-cli
     outputs:
-      go: ${{ steps.versions.outputs.go }}
-      bun: ${{ steps.versions.outputs.bun }}
-      lint: ${{ steps.versions.outputs.lint }}
+      image: ${{ steps.image.outputs.image }}
     steps:
       - name: Checkout
+        working-directory: .
         env:
           TOKEN: ${{ github.token }}
         run: |
-          apk add --no-cache git
           git init -q .
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           git -c http.extraheader="Authorization: basic $auth" \
             fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -qf FETCH_HEAD
-      - name: Read versions
-        id: versions
+      - name: Build and push if missing
+        id: image
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: |
           eval "$(ci/versions)"
-          echo "go=$GO_VERSION" >> "$FORGEJO_OUTPUT"
-          echo "bun=$BUN_VERSION" >> "$FORGEJO_OUTPUT"
-          echo "lint=$GOLANGCI_LINT_VERSION" >> "$FORGEJO_OUTPUT"
+          image="$CI_IMAGE:$CI_IMAGE_TAG"
+          echo "image=$image" >> "$FORGEJO_OUTPUT"
+          if [ -n "$PACKAGES_TOKEN" ]; then
+            printf '%s' "$PACKAGES_TOKEN" | docker login "${CI_IMAGE%%/*}" -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+          fi
+          if out=$(docker manifest inspect "$image" 2>&1); then
+            echo "$image exists, skipping build"
+            exit 0
+          fi
+          case "$out" in
+            *"manifest unknown"* | *"no such manifest"*) echo "$image missing, building" ;;
+            *) echo "$out" >&2; exit 1 ;;
+          esac
+          [ -n "$PACKAGES_TOKEN" ] || { echo "$image missing and PACKAGES_TOKEN not set" >&2; exit 1; }
+          docker build \
+            --build-arg GO_VERSION="$GO_VERSION" \
+            --build-arg BUN_VERSION="$BUN_VERSION" \
+            --build-arg GOLANGCI_LINT_VERSION="$GOLANGCI_LINT_VERSION" \
+            -t "$image" ci/
+          docker push "$image"
 
-  backend:
-    needs: versions
+  frontend:
+    needs: ci-image
     runs-on: docker
     container:
-      image: golang:${{ needs.versions.outputs.go }}
+      image: ${{ needs.ci-image.outputs.image }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="Authorization: basic $auth" \
+            fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -qf FETCH_HEAD
+      - run: ../ci/retry bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
+
+  backend:
+    needs: ci-image
+    runs-on: docker
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
     env:
       GOTOOLCHAIN: local
     defaults:
@@ -58,31 +105,154 @@ jobs:
             fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -qf FETCH_HEAD
       - run: ../ci/retry go mod download
-      - run: ../ci/retry go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v${{ needs.versions.outputs.lint }}
       - run: go test ./...
       - run: golangci-lint run ./...
 
-  frontend:
-    needs: versions
+  # Builds on the persistent dind's default builder (local BuildKit cache, no
+  # registry cache) and pushes to the Forgejo registry.
+  docker:
+    needs: [ci-image, frontend, backend]
     runs-on: docker
+    if: github.event_name == 'push'
     container:
-      image: oven/bun:${{ needs.versions.outputs.bun }}
-    defaults:
-      run:
-        working-directory: frontend
+      image: ${{ needs.ci-image.outputs.image }}
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      tags: ${{ steps.build.outputs.tags }}
     steps:
       - name: Checkout
         working-directory: .
         env:
           TOKEN: ${{ github.token }}
         run: |
-          apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates
           git init -q .
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           git -c http.extraheader="Authorization: basic $auth" \
             fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -qf FETCH_HEAD
-      - run: ../ci/retry bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run test
-      - run: bun run build
+      - name: Login
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          [ -n "$PACKAGES_TOKEN" ] || { echo "PACKAGES_TOKEN not set" >&2; exit 1; }
+          printf '%s' "$PACKAGES_TOKEN" | docker login "${IMAGE%%/*}" -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+      - name: Pull base images
+        run: |
+          eval "$(ci/versions)"
+          export BUN_VERSION GO_VERSION
+          images=$(ci/base-images)
+          for img in $images; do
+            docker pull -q "$img" || echo "::warning::pull failed, using cached $img"
+          done
+      - name: Build and push
+        id: build
+        env:
+          # GITHUB_SERVER_URL is the runner's in-cluster URL, not the public one
+          REPO_URL: ${{ github.event.repository.html_url }}
+        run: |
+          eval "$(ci/versions)"
+          sha=$(printf '%.7s' "$GITHUB_SHA")
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              version=${GITHUB_REF_NAME#v}
+              tags=$version
+              if printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+                tags="$tags ${version%.*} latest"
+              fi
+              ;;
+            *)
+              version=$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9_.-' '-')
+              tags=$version
+              ;;
+          esac
+          tags="sha-$sha $tags"
+          echo "tags: $tags"
+          set --
+          for t in $tags; do set -- "$@" -t "$IMAGE:$t"; done
+          docker buildx build --push "$@" \
+            --label org.opencontainers.image.title=Postfach \
+            --label org.opencontainers.image.source="$REPO_URL" \
+            --label org.opencontainers.image.url="$REPO_URL" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="$version" \
+            --label org.opencontainers.image.created="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --build-arg VERSION="$GITHUB_REF_NAME" \
+            --build-arg COMMIT="$sha" \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%d)" \
+            --build-arg BUN_VERSION="$BUN_VERSION" \
+            --build-arg GO_VERSION="$GO_VERSION" \
+            .
+          digest=$(docker buildx imagetools inspect "$IMAGE:sha-$sha" --format '{{.Manifest.Digest}}')
+          echo "pushed $IMAGE@$digest"
+          echo "digest=$digest" >> "$FORGEJO_OUTPUT"
+          echo "tags=$tags" >> "$FORGEJO_OUTPUT"
+
+  # Copies the pushed image unchanged to ghcr.io, which compose.yml and the
+  # deployment pull from. Separate job so a ghcr.io outage only needs a re-run.
+  mirror-ghcr:
+    needs: [ci-image, docker]
+    runs-on: docker
+    if: github.event_name == 'push'
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+    steps:
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="Authorization: basic $auth" \
+            fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -qf FETCH_HEAD
+      - name: Login
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          printf '%s' "$PACKAGES_TOKEN" | docker login "${IMAGE%%/*}" -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+          ci/retry sh -c 'printf "%s" "$GHCR_TOKEN" | docker login ghcr.io -u reusing-code --password-stdin'
+      - name: Copy tags
+        env:
+          DIGEST: ${{ needs.docker.outputs.digest }}
+          TAGS: ${{ needs.docker.outputs.tags }}
+        run: |
+          set --
+          for t in $TAGS; do set -- "$@" -t "$MIRROR_IMAGE:$t"; done
+          ci/retry docker buildx imagetools create --prefer-index=false "$@" "$IMAGE@$DIGEST"
+          for t in $TAGS; do
+            got=$(docker buildx imagetools inspect "$MIRROR_IMAGE:$t" --format '{{.Manifest.Digest}}')
+            [ "$got" = "$DIGEST" ] || { echo "$MIRROR_IMAGE:$t is $got, expected $DIGEST" >&2; exit 1; }
+          done
+          echo "mirrored $DIGEST as $TAGS"
+
+  # Adds the commit list to the Forgejo release (creating it for a bare tag
+  # push) and creates the GitHub release; the push mirror only brings the tag.
+  # Runs after mirror-ghcr so a release only appears once its image is pullable.
+  release:
+    needs: [ci-image, mirror-ghcr]
+    runs-on: docker
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+    steps:
+      - name: Checkout with tags
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="Authorization: basic $auth" \
+            fetch -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" '+refs/tags/v*:refs/tags/v*'
+          git checkout -qf "$GITHUB_SHA"
+      - name: Publish release
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          GH_REPO: reusing-code/postfach
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "GH_RELEASE_TOKEN not set" >&2; exit 1; }
+          FORGEJO_API="$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY" \
+            ci/publish-release "$GITHUB_REF_NAME"

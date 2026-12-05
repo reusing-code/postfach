@@ -70,9 +70,7 @@ tasks:
         -t postfach .
 
   up:
-    desc: Build the image and start with docker compose
-    deps:
-      - build
+    desc: Start with docker compose
     cmds:
       - docker compose up -d
 

@@ -4,13 +4,7 @@ Postfach runs as one container: the Go server serves the web UI and the API on p
 
 ## Installation
 
-1. Build the image (needs Docker, [Task](https://taskfile.dev) and Bun, which reads the pinned versions):
-
-   ```sh
-   task build
-   ```
-
-   `task build` passes `GO_VERSION` (from `backend/go.mod`), `BUN_VERSION` (from `frontend/package.json`) and the version, commit and date to `docker build` and tags the image `postfach`. Images are not published; build them yourself.
+1. Get [compose.yml](../compose.yml). It runs the published image `ghcr.io/reusing-code/postfach` (tags in [Publishing a release](releases.md); `X.Y` follows the patch releases of a minor version). To build the image yourself instead, run `task build` (needs Docker, [Task](https://taskfile.dev) and Bun, which reads the pinned versions) and set `image: postfach:latest`.
 
 2. Create the secrets in `.env` next to `compose.yml`, readable only by you:
 
@@ -22,14 +16,14 @@ Postfach runs as one container: the Go server serves the web UI and the API on p
 3. Start it:
 
    ```sh
-   docker compose up -d        # or: task up (builds first)
+   docker compose up -d
    ```
 
-   `compose.yml` uses the local image (`pull_policy: never`), publishes port 8080 and keeps the data in the named volume `app-data` on `/app/data`. Optional settings are listed there as comments.
+   `compose.yml` publishes port 8080 and keeps the data in the named volume `app-data` on `/app/data`. Optional settings are listed there as comments.
 
 4. Open the web UI and create your account. Sign-up is open only until the first user exists (see `REGISTRATION_ENABLED`).
 
-**Upgrades:** pull the new source, `task build`, `docker compose up -d`. Database migrations run at startup; back up the data directory first (see below).
+**Upgrades:** `docker compose pull && docker compose up -d` (for a new minor version, change the tag in `compose.yml` first). Database migrations run at startup; back up the data directory first (see below).
 
 ## Configuration
 
