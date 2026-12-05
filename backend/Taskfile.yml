@@ -1,0 +1,48 @@
+version: "3"
+
+vars:
+  BINARY: postfach
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo ""
+  BUILD_DATE:
+    sh: date -u +%Y-%m-%d
+  LDFLAGS: >-
+    -X github.com/reusing-code/postfach/backend/internal/version.Version={{.VERSION}}
+    -X github.com/reusing-code/postfach/backend/internal/version.Commit={{.COMMIT}}
+    -X github.com/reusing-code/postfach/backend/internal/version.BuildDate={{.BUILD_DATE}}
+
+tasks:
+  dev:
+    desc: Run with Air (live reload)
+    env:
+      CORS_ORIGIN: "http://localhost:5173"
+    cmds:
+      - air
+
+  clean-db:
+    desc: Delete the local dev data directory
+    cmds:
+      - rm -rf ./data
+
+  build:
+    desc: Build the binary
+    cmds:
+      - go build -ldflags '{{.LDFLAGS}}' -o {{.BINARY}} ./cmd/postfach
+
+  test:
+    desc: Run tests
+    cmds:
+      - go test ./...
+
+  lint:
+    desc: Run golangci-lint
+    vars:
+      LINT_WANT:
+        sh: awk '$1 == "golangci-lint" { print $2 }' ../.tool-versions
+      LINT_HAVE:
+        sh: golangci-lint version --short 2>/dev/null || echo none
+    cmds:
+      - '[ "{{.LINT_HAVE}}" = "{{.LINT_WANT}}" ] || echo "warning: golangci-lint {{.LINT_HAVE}} installed, CI uses {{.LINT_WANT}} (.tool-versions)" >&2'
+      - golangci-lint run ./...

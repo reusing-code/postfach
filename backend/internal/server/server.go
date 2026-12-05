@@ -1,0 +1,217 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/reusing-code/postfach/backend/internal/config"
+	"github.com/reusing-code/postfach/backend/internal/httputil"
+	"github.com/reusing-code/postfach/backend/internal/middleware"
+	"github.com/reusing-code/postfach/backend/internal/version"
+)
+
+type Server struct {
+	cfg    config.Config
+	logger *slog.Logger
+}
+
+func New(cfg config.Config, logger *slog.Logger) *Server {
+	return &Server{cfg: cfg, logger: logger}
+}
+
+// app is the fully wired server: the handler plus the pieces tests need.
+type app struct {
+	handler  http.Handler
+	patterns []string
+	// start launches the background services on background; they end with ctx.
+	start func(ctx context.Context)
+	// background counts every goroutine that may still write to the data dir.
+	background *sync.WaitGroup
+}
+
+func (s *Server) buildApp() (*app, error) {
+	handler, patterns := s.buildRoutes()
+	return &app{handler: handler, patterns: patterns, start: func(context.Context) {}, background: &sync.WaitGroup{}}, nil
+}
+
+func (s *Server) buildRoutes() (http.Handler, []string) {
+	apiMux := newAPIMux()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /readyz", s.readyz)
+	mux.Handle("GET /metrics", promhttp.Handler())
+	mux.HandleFunc("GET /api/version", version.Handler)
+	mux.Handle("/api/v1/", apiMux)
+
+	if s.cfg.StaticDir != "" {
+		mux.Handle("/", spaHandler(s.cfg.StaticDir))
+	}
+
+	chain := middleware.Chain(mux,
+		middleware.RequestID,
+		middleware.Recovery(s.logger),
+		middleware.Metrics,
+		middleware.Logging(s.logger),
+		middleware.SecurityHeaders,
+		middleware.CORS(s.cfg.CORSOrigin),
+	)
+	return chain, apiMux.patterns
+}
+
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	httputil.WriteJSON(s.logger, w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) readyz(w http.ResponseWriter, _ *http.Request) {
+	if err := checkDataDir(s.cfg.DataDir); err != nil {
+		s.logger.Warn("readiness check failed", "check", "data_dir")
+		httputil.WriteJSON(s.logger, w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+		return
+	}
+	httputil.WriteJSON(s.logger, w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// checkDataDir makes sure the data dir exists and is writable by creating
+// and removing a file in its tmp/ staging directory.
+func checkDataDir(dir string) error {
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(tmp, "readyz-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	closeErr := f.Close()
+	removeErr := os.Remove(name)
+	if closeErr != nil {
+		return closeErr
+	}
+	return removeErr
+}
+
+// Shutdown budget: requests first, then the background work. Together they
+// stay below Kubernetes' default grace period of 30s.
+const (
+	httpShutdownTimeout       = 10 * time.Second
+	backgroundShutdownTimeout = 15 * time.Second
+)
+
+// Run serves until SIGINT/SIGTERM or a serve error. Either way it stops
+// the background work and waits for it, so the caller can close the
+// database afterwards.
+func (s *Server) Run() error {
+	a, err := s.buildApp()
+	if err != nil {
+		return err
+	}
+	srv := newHTTPServer(s.cfg.Port, a.handler)
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(quit)
+	return s.serve(a, srv, quit)
+}
+
+func (s *Server) serve(a *app, srv *http.Server, quit <-chan os.Signal) error {
+	bgCtx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	a.start(bgCtx)
+
+	errCh := make(chan error, 1)
+	go func() {
+		v := version.Get()
+		s.logger.Info("server starting", "port", s.cfg.Port, "environment", s.cfg.Environment, "version", v.Version, "commit", v.Commit)
+		errCh <- srv.ListenAndServe()
+	}()
+
+	var runErr error
+	select {
+	case err := <-errCh:
+		runErr = err
+	case sig := <-quit:
+		s.logger.Info("shutting down", "signal", sig.String())
+		ctx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
+		runErr = srv.Shutdown(ctx)
+		cancel()
+	}
+
+	stopBackground()
+	if !waitTimeout(a.background, backgroundShutdownTimeout) {
+		s.logger.Warn("background work still running at shutdown", "timeout", backgroundShutdownTimeout)
+	}
+	return runErr
+}
+
+// waitTimeout waits for wg and reports whether it finished in time.
+func waitTimeout(wg *sync.WaitGroup, timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
+
+// No WriteTimeout: raw message and attachment downloads may be large.
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 5 * time.Minute
+	idleTimeout       = 2 * time.Minute
+)
+
+func newHTTPServer(port int, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              fmt.Sprintf(":%d", port),
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
+// spaCSP is the policy of the SPA. img-src allows https: because the
+// sandboxed srcdoc frame of a message inherits it and "Show remote content"
+// must work there; the frame sets its own, stricter policy.
+const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; " +
+	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+func spaHandler(dir string) http.Handler {
+	fsys := os.DirFS(dir)
+	fileServer := http.FileServer(http.FS(fsys))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", spaCSP)
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		if path == "" {
+			path = "index.html"
+		}
+
+		if _, err := fs.Stat(fsys, path); err == nil {
+			fileServer.ServeHTTP(w, r)
+			return
+		}
+
+		// Fall back to index.html for SPA routing
+		r.URL.Path = "/"
+		fileServer.ServeHTTP(w, r)
+	})
+}

@@ -1,0 +1,81 @@
+# AGENTS.md
+
+This file provides guidance to AI coding agents when working with code in this repository.
+
+## Documentation maintenance
+
+Keep the root `README.md` a short product overview and quick start. Document endpoint changes in `docs/api.md`, operator settings in `docs/self-hosting.md`, and development setup in `docs/development.md`. Check the root, `backend/` and `frontend/` `AGENTS.md` files for changes to architecture, routes, the storage schema or dependencies. Docs for a feature ship in the same commit as the feature.
+
+## Prerequisites
+
+- **Go 1.27+** — https://go.dev/dl/. The version is pinned by the `go` line in `backend/go.mod`; CI and the Docker build read it from there
+- **Bun 1.4.5** — https://bun.sh. Pinned in `frontend/package.json` (`engines.bun`, an exact `X.Y.Z` since it is also the Docker tag); CI and the Docker build read it from there
+- **Task** — Task runner (taskfile.dev): `go install github.com/go-task/task/v3/cmd/task@latest` or `pacman -S go-task`
+- **Air** — Live reload for Go: `go install github.com/air-verse/air@latest`
+- **golangci-lint** — the version in `.tool-versions` (`task lint` warns on a mismatch)
+- **Docker + Docker Compose** (optional) — For the container build and deployment
+
+## Commands (from repo root)
+
+- `task dev` — Start backend (Air) + frontend (Vite) concurrently
+- `task dev:clean-db` — Delete the local dev data directory (`backend/data`)
+- `task ci` — Run the local backend + frontend checks that must pass before committing
+- `task ci:backend` — Backend tests + lint
+- `task ci:frontend` — Frontend lint + tests + build
+- `task build` — Build the Docker image `postfach` (passes `BUN_VERSION` from `frontend/package.json` and `GO_VERSION` from `backend/go.mod`; a plain `docker build` needs both as `--build-arg`)
+- `task up` / `task down` — Build and start / stop with Docker Compose
+
+See `frontend/AGENTS.md` and `backend/AGENTS.md` for per-project commands.
+
+## Project structure
+
+- `frontend/` — React 19 + TypeScript SPA (Vite, TanStack Router/Query, shadcn/ui, i18next)
+- `backend/` — Go API server and CLI (`cmd/postfach`: stdlib `net/http`, slog, Prometheus)
+- `Dockerfile` — Multi-stage build: frontend (Bun) → backend (Go, `CGO_ENABLED=0`) → Alpine runtime, non-root, entrypoint `/app/postfach`
+- `compose.yml` — Single-service deployment with a named volume on `/app/data`; uses the locally built image
+- `.forgejo/workflows/ci.yml` — CI (Forgejo Actions), see below
+- `ci/` — CI helpers (`ci/versions`, `ci/retry`)
+- `.tool-versions` — golangci-lint version pin
+- `docs/` — `api.md`, `self-hosting.md`, `development.md`
+
+## CI
+
+Tool versions have one source each: Go in `backend/go.mod`, Bun in `engines.bun` (`frontend/package.json`), golangci-lint in `.tool-versions`. `ci/versions` prints them. The workflow runs on pushes to `main` and on PRs to `main`:
+
+- `versions` (`alpine`) reads the versions for the other jobs.
+- `backend` (`golang:<go>`, `GOTOOLCHAIN=local`): `go mod download`, installs golangci-lint, `go test ./...`, `golangci-lint run ./...`.
+- `frontend` (`oven/bun:<bun>`): `bun install --frozen-lockfile`, `bun run lint`, `bun run test`, `bun run build`.
+
+Jobs use no `uses:` steps: a shallow `git fetch` of `$GITHUB_SHA` with the job token. Downloads are wrapped in `ci/retry`. No image is built or published.
+
+## Architecture overview
+
+Postfach is a self-hosted personal email archive (a Mailstore Home replacement). One Go binary serves the API and the SPA; data lives in `DATA_DIR`. See `backend/AGENTS.md` for the backend design.
+
+### Storage schema
+
+One SQLite database `DATA_DIR/postfach.db` (pure-Go driver, migrations at startup) plus content-addressed message files under `DATA_DIR/messages/`. Tables are documented in `backend/AGENTS.md` as they are added.
+
+### Frontend routes
+
+| Route | Purpose |
+|-------|---------|
+| `/` | Home (placeholder until search lands) |
+
+All routes use `rootRoute` as parent with full paths (flat structure).
+
+## Privacy rules
+
+Postfach stores private mail. Logs may contain IDs (user, account, run, message row), counts, durations, error codes and folder *indexes*. Logs must never contain passwords, tokens, mail addresses, usernames, hosts, folder names, subjects, bodies, file names, search queries or IMAP server text. The HTTP access log records the path without the query string. Metric labels never contain account names, hosts or addresses. Error messages returned to clients use fixed codes and never echo credentials or server text. Tests that touch private data use canary strings and assert their absence from captured logs.
+
+## Git workflow
+
+All development must be done on feature branches. Never commit directly to `main`. Create a descriptive branch (e.g. `feat/add-export`, `fix/renewal-date-calc`) before making changes.
+
+Commit messages and PR descriptions must not contain AI attribution of any kind: no `Co-Authored-By: Claude` (or similar) trailers, no "Generated with Claude Code" lines, and especially no links to AI assistant sessions.
+
+## Dev workflow
+
+`task dev` from root starts both services. The Vite dev server (port 5173) proxies `/api/*`, `/healthz`, `/readyz`, `/metrics` to the Go backend (port 8080). Open http://localhost:5173 in the browser.
+
+Before committing, run `task ci` from the repo root. While iterating you may run the narrower `task ci:backend` or `task ci:frontend`, but the full root `task ci` is the required pre-commit check.

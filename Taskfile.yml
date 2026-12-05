@@ -1,0 +1,82 @@
+version: "3"
+
+tasks:
+  ci:
+    desc: Run the same local checks expected by CI
+    deps:
+      - ci:backend
+      - ci:frontend
+
+  ci:backend:
+    desc: Run backend test and lint checks
+    dir: backend
+    cmds:
+      - task test
+      - task lint
+
+  ci:frontend:
+    desc: Run frontend lint, test and build checks
+    dir: frontend
+    cmds:
+      - bun run lint
+      - bun run test
+      - bun run build
+
+  dev:
+    desc: Run backend and frontend concurrently
+    deps:
+      - dev:backend
+      - dev:frontend
+
+  dev:backend:
+    desc: Run backend with Air
+    dir: backend
+    cmds:
+      - task dev
+
+  dev:frontend:
+    desc: Run frontend dev server
+    dir: frontend
+    cmds:
+      - bun run dev
+
+  dev:clean-db:
+    desc: Delete the local dev data directory (backend/data)
+    dir: backend
+    cmds:
+      - task clean-db
+
+  build:
+    desc: Build Docker image
+    vars:
+      BUN_VERSION:
+        sh: bun -p "require('./frontend/package.json').engines.bun"
+      GO_VERSION:
+        sh: awk '$1 == "go" { print $2 }' backend/go.mod
+      VERSION:
+        sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
+      COMMIT:
+        sh: git rev-parse --short HEAD 2>/dev/null || echo ""
+      BUILD_DATE:
+        sh: date -u +%Y-%m-%d
+    cmds:
+      - >-
+        docker build
+        --build-arg BUN_VERSION={{.BUN_VERSION}}
+        --build-arg GO_VERSION={{.GO_VERSION}}
+        --build-arg VERSION={{.VERSION}}
+        --build-arg COMMIT={{.COMMIT}}
+        --build-arg BUILD_DATE={{.BUILD_DATE}}
+        -t postfach .
+
+  up:
+    desc: Build the image and start with docker compose
+    deps:
+      - build
+    cmds:
+      - docker compose up -d
+
+  down:
+    desc: Stop docker compose
+    cmds:
+      - docker compose down

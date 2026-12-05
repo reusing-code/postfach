@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "react", "oxc", "unicorn", "jsx-a11y"],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+  "ignorePatterns": ["dist"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/incompatible-library": "warn",
+    "react/unsupported-syntax": "warn",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "jsx-a11y/anchor-ambiguous-text": "error",
+    "jsx-a11y/control-has-associated-label": ["error", { "controlComponents": ["Button"], "depth": 4 }]
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/routes/**/*.tsx",
+        "src/modules/**/routes/**/*.tsx",
+        "src/hooks/**/*.tsx",
+        "src/components/ui/**/*.tsx"
+      ],
+      "rules": {
+        "react/only-export-components": "off"
+      }
+    }
+  ]
+}

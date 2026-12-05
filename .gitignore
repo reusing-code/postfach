@@ -1,0 +1,31 @@
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local settings / secrets
+*.local
+*.local.*
+.env
+.env.*
+!.env.example
+
+# Backend
+backend/postfach
+backend/tmp/
+backend/data/
+
+# Frontend
+frontend/dist/
+frontend/node_modules/
+frontend/coverage/
+frontend/*.tsbuildinfo
+
+# Claude Code
+.claude/settings.local.json

@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # Reads the tool versions from their single sources (backend/go.mod,
+  # frontend/package.json, .tool-versions) for the job images below.
+  versions:
+    runs-on: docker
+    container:
+      image: alpine:3.24
+    outputs:
+      go: ${{ steps.versions.outputs.go }}
+      bun: ${{ steps.versions.outputs.bun }}
+      lint: ${{ steps.versions.outputs.lint }}
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          apk add --no-cache git
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="Authorization: basic $auth" \
+            fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -qf FETCH_HEAD
+      - name: Read versions
+        id: versions
+        run: |
+          eval "$(ci/versions)"
+          echo "go=$GO_VERSION" >> "$FORGEJO_OUTPUT"
+          echo "bun=$BUN_VERSION" >> "$FORGEJO_OUTPUT"
+          echo "lint=$GOLANGCI_LINT_VERSION" >> "$FORGEJO_OUTPUT"
+
+  backend:
+    needs: versions
+    runs-on: docker
+    container:
+      image: golang:${{ needs.versions.outputs.go }}
+    env:
+      GOTOOLCHAIN: local
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="Authorization: basic $auth" \
+            fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -qf FETCH_HEAD
+      - run: ../ci/retry go mod download
+      - run: ../ci/retry go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v${{ needs.versions.outputs.lint }}
+      - run: go test ./...
+      - run: golangci-lint run ./...
+
+  frontend:
+    needs: versions
+    runs-on: docker
+    container:
+      image: oven/bun:${{ needs.versions.outputs.bun }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="Authorization: basic $auth" \
+            fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -qf FETCH_HEAD
+      - run: ../ci/retry bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
