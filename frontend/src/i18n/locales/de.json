@@ -10,7 +10,8 @@
     "settings": "Einstellungen",
     "language": "Sprache",
     "en": "English",
-    "de": "Deutsch"
+    "de": "Deutsch",
+    "accounts": "Postfächer"
   },
   "auth": {
     "login": "Anmelden",
@@ -40,7 +41,12 @@
   },
   "common": {
     "loading": "Wird geladen …",
-    "error": "Etwas ist schiefgelaufen."
+    "error": "Etwas ist schiefgelaufen.",
+    "cancel": "Abbrechen",
+    "save": "Speichern",
+    "delete": "Löschen",
+    "confirm": "Bist du sicher?",
+    "actions": "Aktionen"
   },
   "errors": {
     "invalid_input": "Bitte prüfe deine Eingabe: {{detail}}",
@@ -51,6 +57,77 @@
     "rate_limited": "Zu viele Versuche. Bitte versuche es später noch einmal.",
     "wrong_password": "Das aktuelle Passwort ist falsch.",
     "body_too_large": "Die Anfrage ist zu groß.",
-    "internal_error": "Auf dem Server ist etwas schiefgelaufen."
+    "internal_error": "Auf dem Server ist etwas schiefgelaufen.",
+    "auth_failed": "Der Server hat Benutzername oder Passwort abgelehnt.",
+    "connect_failed": "Der Server ist nicht erreichbar. Prüfe Host und Port.",
+    "tls_failed": "Die sichere Verbindung ist fehlgeschlagen. Prüfe die Sicherheitseinstellung; das Zertifikat des Servers muss gültig sein.",
+    "timeout": "Der Server hat nicht rechtzeitig geantwortet.",
+    "protocol_error": "Der Server hat unerwartet geantwortet.",
+    "not_imap": "Dies ist ein importiertes Archiv ohne Postfachverbindung.",
+    "credentials_unreadable": "Das gespeicherte Passwort kann nicht entschlüsselt werden. Gib es erneut ein.",
+    "not_found": "Nicht gefunden.",
+    "password_required": "Das gespeicherte Passwort wird nur für den gespeicherten Server, Port, Sicherheit und Benutzernamen verwendet. Gib das Passwort ein."
+  },
+  "accounts": {
+    "create": "Postfach hinzufügen",
+    "edit": "Postfach bearbeiten",
+    "editNamed": "{{name}} bearbeiten",
+    "deleteNamed": "{{name}} löschen",
+    "deleteConfirm": "Postfach „{{name}}“ löschen? Einstellungen und Sicherungsstand werden entfernt; Nachrichten, die kein anderes Postfach enthält, werden aus dem Archiv gelöscht.",
+    "empty": "Noch kein Postfach. Füge eines hinzu, um mit der Sicherung zu beginnen.",
+    "import": "Import",
+    "importHint": "Importiertes Archiv",
+    "disabled": "Deaktiviert",
+    "enabledFor": "{{name}} sichern",
+    "folderCount_one": "{{count}} Ordner",
+    "folderCount_other": "{{count}} Ordner",
+    "gmailHint": "Für Gmail: imap.gmail.com, Port 993, TLS und ein App-Passwort (erfordert Bestätigung in zwei Schritten und aktiviertes IMAP).",
+    "testConnection": "Verbindung testen",
+    "loadFolders": "Ordner laden",
+    "connectionOk": "Die Verbindung funktioniert.",
+    "fields": {
+      "name": "Name",
+      "host": "IMAP-Server",
+      "port": "Port",
+      "security": "Sicherheit",
+      "username": "Benutzername",
+      "password": "Passwort",
+      "passwordUnchanged": "unverändert",
+      "enabled": "Aktiv"
+    },
+    "security": {
+      "tls": "TLS (empfohlen)",
+      "starttls": "STARTTLS",
+      "none": "Keine (unverschlüsselt)",
+      "noneWarning": "Ohne Verschlüsselung werden Passwort und alle Nachrichten im Klartext übertragen. Nutze das nur in einem vertrauenswürdigen Netz."
+    },
+    "folders": {
+      "title": "Zu sichernde Ordner",
+      "hint": "Lade die Ordner und wähle die aus, die gesichert werden sollen. „Unterordner einbeziehen“ sichert auch alle Ordner darunter, jetzt und später.",
+      "none": "Noch keine Ordner gewählt. Lade die Ordner, um welche auszuwählen.",
+      "missing": "fehlt",
+      "includeSubfolders": "Unterordner einbeziehen",
+      "includeSubfoldersOf": "Unterordner von {{name}} einbeziehen",
+      "special": {
+        "all": "Alle Nachrichten",
+        "archive": "Archiv",
+        "drafts": "Entwürfe",
+        "flagged": "Markiert",
+        "junk": "Spam",
+        "sent": "Gesendet",
+        "trash": "Papierkorb",
+        "important": "Wichtig"
+      }
+    },
+    "validation": {
+      "nameRequired": "Gib einen Namen ein.",
+      "nameTooLong": "Der Name ist zu lang.",
+      "hostRequired": "Gib den IMAP-Server ein.",
+      "hostInvalid": "Gib einen Hostnamen ohne Protokoll oder Pfad ein.",
+      "portInvalid": "Gib einen Port zwischen 1 und 65535 ein.",
+      "usernameRequired": "Gib den Benutzernamen ein.",
+      "passwordRequired": "Gib das Passwort ein.",
+      "passwordRequiredForChange": "Server, Port, Sicherheit oder Benutzername wurden geändert: Gib das Passwort erneut ein."
+    }
   }
 }

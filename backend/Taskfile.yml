@@ -19,6 +19,7 @@ tasks:
     env:
       CORS_ORIGIN: "http://localhost:5173"
       JWT_SECRET: "dev-secret-change-in-production-0123456789"
+      ENCRYPTION_KEY: "dev-encryption-key-0123456789abc"
     cmds:
       - air
 

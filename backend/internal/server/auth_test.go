@@ -1,10 +1,7 @@
 package server
 
 import (
-	"bytes"
-	"log/slog"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,7 +10,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/reusing-code/postfach/backend/internal/config"
-	"github.com/reusing-code/postfach/backend/internal/db"
 	"github.com/reusing-code/postfach/backend/internal/middleware"
 )
 
@@ -39,7 +35,7 @@ func TestRegistrationOnlyForFirstUser(t *testing.T) {
 }
 
 func TestRegistrationEnabledAllowsMore(t *testing.T) {
-	a := newTestApp(t, func(c *config.Config) { c.Registration = config.RegistrationOpen })
+	a := newTestApp(t, withConfig(func(c *config.Config) { c.Registration = config.RegistrationOpen }))
 	a.register(t, "one@example.com")
 	a.register(t, "two@example.com")
 	expectError(t, a.request(t, http.MethodPost, "/api/v1/auth/register", "", `{"email":"ONE@example.com","password":"`+testPassword+`"}`),
@@ -47,7 +43,7 @@ func TestRegistrationEnabledAllowsMore(t *testing.T) {
 }
 
 func TestRegistrationClosed(t *testing.T) {
-	a := newTestApp(t, func(c *config.Config) { c.Registration = config.RegistrationClosed })
+	a := newTestApp(t, withConfig(func(c *config.Config) { c.Registration = config.RegistrationClosed }))
 	expectError(t, a.request(t, http.MethodPost, "/api/v1/auth/register", "", `{"email":"one@example.com","password":"`+testPassword+`"}`),
 		http.StatusForbidden, "registration_closed")
 }
@@ -164,7 +160,7 @@ func TestChangePasswordEndsOtherSessions(t *testing.T) {
 }
 
 func TestAuthRateLimit(t *testing.T) {
-	a := newTestApp(t, func(c *config.Config) { c.AuthRateLimit = 3 })
+	a := newTestApp(t, withConfig(func(c *config.Config) { c.AuthRateLimit = 3 }))
 	body := `{"email":"max@example.com","password":"wrong password"}`
 	for range 3 {
 		expectStatus(t, a.request(t, http.MethodPost, "/api/v1/auth/login", "", body), http.StatusUnauthorized)
@@ -197,19 +193,8 @@ func TestEveryAPIRouteRequiresAuth(t *testing.T) {
 }
 
 func TestAuthLogsNoCredentials(t *testing.T) {
-	var buf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	sqlDB, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "postfach.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqlDB.Close()
-	cfg := config.Config{DataDir: t.TempDir(), JWTSecret: testJWTSecret, AuthRateWindow: time.Minute}
-	app, err := New(cfg, logger, sqlDB).buildApp()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &testApp{app: app, cfg: cfg}
+	logs, logger := captureLogs()
+	a := newTestApp(t, withLogger(logger))
 
 	const email, password = "canary-user@example.com", "canary-password-1"
 	rec := a.request(t, http.MethodPost, "/api/v1/auth/register", "", `{"email":"`+email+`","password":"`+password+`"}`)
@@ -221,9 +206,8 @@ func TestAuthLogsNoCredentials(t *testing.T) {
 	a.request(t, http.MethodPost, "/api/v1/auth/login", "", `{"email":"`+email+`","password":"wrong-canary-password"}`)
 	a.request(t, http.MethodPut, "/api/v1/settings/password", resp.Token, `{"currentPassword":"`+password+`","newPassword":"canary-new-password"}`)
 
-	logs := buf.String()
 	for _, canary := range []string{"canary-user", password, "wrong-canary-password", "canary-new-password", resp.Token} {
-		if strings.Contains(logs, canary) {
+		if strings.Contains(logs.String(), canary) {
 			t.Errorf("logs contain %q:\n%s", canary, logs)
 		}
 	}

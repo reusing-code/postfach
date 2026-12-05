@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/reusing-code/postfach/backend/internal/accounts"
 	"github.com/reusing-code/postfach/backend/internal/auth"
 	"github.com/reusing-code/postfach/backend/internal/config"
 	"github.com/reusing-code/postfach/backend/internal/httputil"
+	"github.com/reusing-code/postfach/backend/internal/imapx"
 	"github.com/reusing-code/postfach/backend/internal/middleware"
 	"github.com/reusing-code/postfach/backend/internal/version"
 )
@@ -27,12 +29,22 @@ type Server struct {
 	cfg    config.Config
 	logger *slog.Logger
 	db     *sql.DB
+	dialer imapx.Dialer
 }
+
+type Option func(*Server)
+
+// WithIMAPDialer replaces the IMAP dialer (tests: the fake server's root CA).
+func WithIMAPDialer(d imapx.Dialer) Option { return func(s *Server) { s.dialer = d } }
 
 // New builds the server on an open database; the caller closes it after Run
 // returns.
-func New(cfg config.Config, logger *slog.Logger, sqlDB *sql.DB) *Server {
-	return &Server{cfg: cfg, logger: logger, db: sqlDB}
+func New(cfg config.Config, logger *slog.Logger, sqlDB *sql.DB, opts ...Option) *Server {
+	s := &Server{cfg: cfg, logger: logger, db: sqlDB}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 // app is the fully wired server: the handler plus the pieces tests need.
@@ -60,6 +72,15 @@ func (s *Server) buildRoutes() (http.Handler, []string) {
 	apiMux := newAPIMux()
 	apiMux.HandleFunc("GET /api/v1/auth/me", authHandler.Me)
 	apiMux.HandleFunc("PUT /api/v1/settings/password", authHandler.ChangePassword)
+
+	accountsHandler := accounts.NewHandler(accounts.NewStore(s.db, s.cfg.EncryptionKeyBytes), s.dialer, s.logger)
+	apiMux.HandleFunc("GET /api/v1/accounts", accountsHandler.List)
+	apiMux.HandleFunc("POST /api/v1/accounts", accountsHandler.Create)
+	apiMux.HandleFunc("POST /api/v1/accounts/test", accountsHandler.TestConnection)
+	apiMux.HandleFunc("POST /api/v1/accounts/folders", accountsHandler.Folders)
+	apiMux.HandleFunc("GET /api/v1/accounts/{id}", accountsHandler.Get)
+	apiMux.HandleFunc("PUT /api/v1/accounts/{id}", accountsHandler.Update)
+	apiMux.HandleFunc("DELETE /api/v1/accounts/{id}", accountsHandler.Delete)
 
 	protectedAPI := middleware.Auth(jwtSecret,
 		middleware.WithTokenVersions(authStore),

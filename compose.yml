@@ -13,6 +13,8 @@ services:
       - LOG_LEVEL=info
       - ENVIRONMENT=production
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env or environment}
+      # Encrypts the stored mailbox passwords; keep it with your backups.
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env or environment}
 
 volumes:
   app-data:

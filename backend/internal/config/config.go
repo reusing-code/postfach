@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/reusing-code/postfach/backend/internal/cryptoutil"
 )
 
 type Config struct {
@@ -21,6 +22,10 @@ type Config struct {
 	StaticDir   string `env:"STATIC_DIR"`
 	Environment string `env:"ENVIRONMENT" envDefault:"development"`
 	JWTSecret   string `env:"JWT_SECRET,required"`
+
+	// AES-GCM key for stored mailbox passwords: 32 bytes, or base64 of 32 bytes.
+	EncryptionKey      string `env:"ENCRYPTION_KEY,required"`
+	EncryptionKeyBytes []byte `env:"-"`
 
 	// POST /auth/register: unset = open until the first user exists, then
 	// closed; true = always open; false = always closed.
@@ -50,6 +55,11 @@ func Load() (Config, error) {
 		return cfg, err
 	}
 	cfg.Registration = registration
+	key, err := cryptoutil.NormalizeEncryptionKey(cfg.EncryptionKey)
+	if err != nil {
+		return cfg, errors.New("ENCRYPTION_KEY must be 32 bytes or base64 for 32 bytes")
+	}
+	cfg.EncryptionKeyBytes = key
 	return cfg, nil
 }
 

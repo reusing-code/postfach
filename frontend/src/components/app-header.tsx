@@ -13,6 +13,7 @@ import {
 
 const navItems = [
   { to: "/", labelKey: "nav.search" },
+  { to: "/accounts", labelKey: "nav.accounts" },
   { to: "/settings", labelKey: "nav.settings" },
 ] as const
 

@@ -12,7 +12,15 @@ export const settingsRoute = createRoute({
   component: SettingsPage,
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, loginRoute, settingsRoute])
+const AccountsPage = lazy(() => import("./accounts").then((module) => ({ default: module.AccountsPage })))
+
+export const accountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts",
+  component: AccountsPage,
+})
+
+const routeTree = rootRoute.addChildren([indexRoute, loginRoute, accountsRoute, settingsRoute])
 
 export const router = createRouter({ routeTree })
 

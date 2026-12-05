@@ -10,7 +10,8 @@
     "settings": "Settings",
     "language": "Language",
     "en": "English",
-    "de": "Deutsch"
+    "de": "Deutsch",
+    "accounts": "Mailboxes"
   },
   "auth": {
     "login": "Sign In",
@@ -40,7 +41,12 @@
   },
   "common": {
     "loading": "Loading...",
-    "error": "Something went wrong."
+    "error": "Something went wrong.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "delete": "Delete",
+    "confirm": "Are you sure?",
+    "actions": "Actions"
   },
   "errors": {
     "invalid_input": "Please check your input: {{detail}}",
@@ -51,6 +57,77 @@
     "rate_limited": "Too many attempts. Please try again later.",
     "wrong_password": "The current password is wrong.",
     "body_too_large": "The request is too large.",
-    "internal_error": "Something went wrong on the server."
+    "internal_error": "Something went wrong on the server.",
+    "auth_failed": "The server refused the username or password.",
+    "connect_failed": "The server could not be reached. Check host and port.",
+    "tls_failed": "The secure connection failed. Check the security setting; the server's certificate must be valid.",
+    "timeout": "The server did not answer in time.",
+    "protocol_error": "The server answered unexpectedly.",
+    "not_imap": "This is an imported archive without a mailbox connection.",
+    "credentials_unreadable": "The stored password cannot be decrypted. Enter it again.",
+    "not_found": "Not found.",
+    "password_required": "The stored password is only used for the stored server, port, security and username. Enter the password."
+  },
+  "accounts": {
+    "create": "Add mailbox",
+    "edit": "Edit mailbox",
+    "editNamed": "Edit {{name}}",
+    "deleteNamed": "Delete {{name}}",
+    "deleteConfirm": "Delete the mailbox \"{{name}}\"? Its settings and backup state are removed; messages no other mailbox holds are deleted from the archive.",
+    "empty": "No mailbox yet. Add one to start backing up.",
+    "import": "Import",
+    "importHint": "Imported archive",
+    "disabled": "Disabled",
+    "enabledFor": "Back up {{name}}",
+    "folderCount_one": "{{count}} folder",
+    "folderCount_other": "{{count}} folders",
+    "gmailHint": "For Gmail use imap.gmail.com, port 993, TLS and an app password (needs 2-step verification and IMAP enabled).",
+    "testConnection": "Test connection",
+    "loadFolders": "Load folders",
+    "connectionOk": "Connection works.",
+    "fields": {
+      "name": "Name",
+      "host": "IMAP server",
+      "port": "Port",
+      "security": "Security",
+      "username": "Username",
+      "password": "Password",
+      "passwordUnchanged": "unchanged",
+      "enabled": "Enabled"
+    },
+    "security": {
+      "tls": "TLS (recommended)",
+      "starttls": "STARTTLS",
+      "none": "None (unencrypted)",
+      "noneWarning": "Without encryption the password and every message travel in plain text. Use this only inside a trusted network."
+    },
+    "folders": {
+      "title": "Folders to back up",
+      "hint": "Load the folders and pick the ones to back up. \"Include subfolders\" also backs up every folder below it, now and later.",
+      "none": "No folders selected yet. Load the folders to pick some.",
+      "missing": "missing",
+      "includeSubfolders": "Include subfolders",
+      "includeSubfoldersOf": "Include subfolders of {{name}}",
+      "special": {
+        "all": "All mail",
+        "archive": "Archive",
+        "drafts": "Drafts",
+        "flagged": "Flagged",
+        "junk": "Junk",
+        "sent": "Sent",
+        "trash": "Trash",
+        "important": "Important"
+      }
+    },
+    "validation": {
+      "nameRequired": "Enter a name.",
+      "nameTooLong": "The name is too long.",
+      "hostRequired": "Enter the IMAP server.",
+      "hostInvalid": "Enter a host name without protocol or path.",
+      "portInvalid": "Enter a port between 1 and 65535.",
+      "usernameRequired": "Enter the username.",
+      "passwordRequired": "Enter the password.",
+      "passwordRequiredForChange": "The server, port, security or username changed: enter the password again."
+    }
   }
 }

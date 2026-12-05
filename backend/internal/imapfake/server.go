@@ -1,0 +1,345 @@
+// Package imapfake is an in-process IMAP server for tests. It serves an
+// in-memory set of folders over implicit TLS, STARTTLS or plain TCP, records
+// the commands it receives and can inject faults. It never changes a
+// message on a client's request: every writing command is recorded and
+// refused.
+package imapfake
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"io"
+	"log"
+	"math/big"
+	"net"
+	"slices"
+	"sort"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapserver"
+)
+
+type Mode int
+
+const (
+	// TLS is implicit TLS (the IMAPS port).
+	TLS Mode = iota
+	StartTLS
+	Plain
+)
+
+// Default credentials of a fake server.
+const (
+	DefaultUser     = "user@example.com"
+	DefaultPassword = "fake-password"
+)
+
+// ServerText is part of every NO response the fake sends, so tests can
+// check that server text never reaches API responses or logs.
+const ServerText = "imapfake-server-text"
+
+type Option func(*Server)
+
+func WithMode(m Mode) Option { return func(s *Server) { s.mode = m } }
+
+// WithDelimiter sets the hierarchy delimiter LIST reports (default '/').
+func WithDelimiter(d rune) Option { return func(s *Server) { s.delim = d } }
+
+func WithUser(name, password string) Option {
+	return func(s *Server) { s.user, s.password = name, password }
+}
+
+// WithListStatus advertises LIST-STATUS, so LIST can return message counts.
+func WithListStatus() Option { return func(s *Server) { s.listStatus = true } }
+
+type message struct {
+	uid          imap.UID
+	raw          []byte
+	gen          func(io.Writer) error
+	size         int64
+	internalDate time.Time
+	flags        map[imap.Flag]bool
+}
+
+type folder struct {
+	name        string
+	uidValidity uint32
+	uidNext     imap.UID
+	attrs       []imap.MailboxAttr
+	messages    []*message
+}
+
+type Server struct {
+	mode       Mode
+	delim      rune
+	user       string
+	password   string
+	listStatus bool
+
+	ln       net.Listener
+	srv      *imapserver.Server
+	rootCAs  *x509.CertPool
+	tlsCert  tls.Certificate
+	wire     *boundedBuffer
+	closeErr chan error
+
+	mu          sync.Mutex
+	folders     map[string]*folder
+	commands    []string
+	bodyFetches int
+	dropAfter   int
+	refused     map[string]map[imap.UID]bool
+}
+
+// New starts a fake server on 127.0.0.1 and stops it when the test ends.
+func New(t testing.TB, opts ...Option) *Server {
+	t.Helper()
+	s := &Server{
+		delim:    '/',
+		user:     DefaultUser,
+		password: DefaultPassword,
+		folders:  map[string]*folder{},
+		refused:  map[string]map[imap.UID]bool{},
+		wire:     &boundedBuffer{max: 1 << 20},
+		closeErr: make(chan error, 1),
+	}
+	for _, o := range opts {
+		o(s)
+	}
+	s.AddFolder("INBOX", 1)
+
+	cert, pool, err := selfSigned()
+	if err != nil {
+		t.Fatalf("imapfake: certificate: %v", err)
+	}
+	s.tlsCert, s.rootCAs = cert, pool
+	tlsConfig := &tls.Config{Certificates: []tls.Certificate{cert}}
+
+	caps := imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapMove: {}}
+	if s.listStatus {
+		caps[imap.CapListExtended] = struct{}{}
+		caps[imap.CapListStatus] = struct{}{}
+	}
+	options := &imapserver.Options{
+		NewSession: func(c *imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
+			return &session{srv: s, conn: c}, nil, nil
+		},
+		Caps:         caps,
+		Logger:       log.New(io.Discard, "", 0),
+		InsecureAuth: s.mode == Plain,
+		DebugWriter:  s.wire,
+	}
+	if s.mode == StartTLS {
+		options.TLSConfig = tlsConfig
+	}
+	s.srv = imapserver.New(options)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("imapfake: listen: %v", err)
+	}
+	if s.mode == TLS {
+		ln = tls.NewListener(ln, tlsConfig)
+	}
+	s.ln = ln
+	go func() { s.closeErr <- s.srv.Serve(ln) }()
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *Server) Close() {
+	s.srv.Close()
+}
+
+// Addr is the host and port to connect to.
+func (s *Server) Addr() (string, int) {
+	a := s.ln.Addr().(*net.TCPAddr)
+	return a.IP.String(), a.Port
+}
+
+// RootCAs trusts the server's self-signed certificate.
+func (s *Server) RootCAs() *x509.CertPool { return s.rootCAs }
+
+// AddFolder creates a folder (or replaces its attributes). Special-use and
+// \Noselect attributes are reported by LIST.
+func (s *Server) AddFolder(name string, uidValidity uint32, attrs ...imap.MailboxAttr) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, ok := s.folders[name]; ok {
+		f.attrs = attrs
+		return
+	}
+	s.folders[name] = &folder{name: name, uidValidity: uidValidity, uidNext: 1, attrs: attrs}
+}
+
+func (s *Server) mustFolder(name string) *folder {
+	f, ok := s.folders[name]
+	if !ok {
+		panic("imapfake: unknown folder " + name)
+	}
+	return f
+}
+
+// Append adds a message and returns its UID.
+func (s *Server) Append(folderName string, raw []byte, internalDate time.Time) uint32 {
+	return s.add(folderName, &message{raw: slices.Clone(raw), size: int64(len(raw)), internalDate: internalDate})
+}
+
+// AppendGenerated adds a message of size bytes whose body gen writes on each
+// fetch, so a large message is never held in memory.
+func (s *Server) AppendGenerated(folderName string, size int64, gen func(io.Writer) error) uint32 {
+	return s.add(folderName, &message{gen: gen, size: size, internalDate: time.Now()})
+}
+
+func (s *Server) add(folderName string, m *message) uint32 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.mustFolder(folderName)
+	m.uid = f.uidNext
+	m.flags = map[imap.Flag]bool{}
+	f.uidNext++
+	f.messages = append(f.messages, m)
+	return uint32(m.uid)
+}
+
+// Remove deletes a message, as if it was deleted or moved on the server.
+func (s *Server) Remove(folderName string, uid uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.mustFolder(folderName)
+	f.messages = slices.DeleteFunc(f.messages, func(m *message) bool { return m.uid == imap.UID(uid) })
+}
+
+// SetUIDValidity changes the folder's UIDVALIDITY and renumbers its
+// messages from 1.
+func (s *Server) SetUIDValidity(folderName string, v uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.mustFolder(folderName)
+	f.uidValidity = v
+	for i, m := range f.messages {
+		m.uid = imap.UID(i + 1)
+	}
+	f.uidNext = imap.UID(len(f.messages) + 1)
+}
+
+// Flags returns a message's flags.
+func (s *Server) Flags(folderName string, uid uint32) []imap.Flag {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.mustFolder(folderName).messages {
+		if m.uid == imap.UID(uid) {
+			flags := make([]imap.Flag, 0, len(m.flags))
+			for f := range m.flags {
+				flags = append(flags, f)
+			}
+			sort.Slice(flags, func(i, j int) bool { return flags[i] < flags[j] })
+			return flags
+		}
+	}
+	return nil
+}
+
+// DropAfterBodies closes the connection once n more full message bodies
+// were written (0 disables).
+func (s *Server) DropAfterBodies(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropAfter = n
+}
+
+// RefuseUID makes every FETCH that includes the message answer NO after
+// the messages before it were sent.
+func (s *Server) RefuseUID(folderName string, uid uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refused[folderName] == nil {
+		s.refused[folderName] = map[imap.UID]bool{}
+	}
+	s.refused[folderName][imap.UID(uid)] = true
+}
+
+// Commands returns the client commands in order, e.g. "LOGIN", "LIST",
+// "EXAMINE", "UID SEARCH", "UID FETCH" ("SELECT" for a read-write select).
+// CAPABILITY, NOOP, LOGOUT and STARTTLS are not recorded.
+func (s *Server) Commands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.commands)
+}
+
+// BodyFetches is the number of full message bodies served.
+func (s *Server) BodyFetches() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bodyFetches
+}
+
+// Wire is the plaintext traffic in both directions (first MiB), e.g. to
+// check how a folder name was encoded.
+func (s *Server) Wire() string { return s.wire.String() }
+
+func (s *Server) record(cmd string) {
+	s.mu.Lock()
+	s.commands = append(s.commands, cmd)
+	s.mu.Unlock()
+}
+
+type boundedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+	max int
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if room := b.max - b.buf.Len(); room > 0 {
+		b.buf.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+func (b *boundedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func selfSigned() (tls.Certificate, *x509.CertPool, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "imapfake"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool, nil
+}

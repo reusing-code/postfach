@@ -13,7 +13,10 @@ const testJWTSecret = "0123456789abcdef0123456789abcdef"
 func setRequired(t *testing.T) {
 	t.Helper()
 	t.Setenv("JWT_SECRET", testJWTSecret)
+	t.Setenv("ENCRYPTION_KEY", testEncryptionKey)
 }
+
+const testEncryptionKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" // base64 of 32 bytes
 
 func TestLoadDefaults(t *testing.T) {
 	setRequired(t)
@@ -78,7 +81,29 @@ func TestSlogLevel(t *testing.T) {
 	}
 }
 
+func TestLoadEncryptionKey(t *testing.T) {
+	setRequired(t)
+	cfg, err := Load()
+	if err != nil || string(cfg.EncryptionKeyBytes) != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("base64 key: %q, %v", cfg.EncryptionKeyBytes, err)
+	}
+	t.Setenv("ENCRYPTION_KEY", "fedcba9876543210fedcba9876543210")
+	if cfg, err := Load(); err != nil || string(cfg.EncryptionKeyBytes) != "fedcba9876543210fedcba9876543210" {
+		t.Fatalf("raw key: %v", err)
+	}
+	t.Setenv("ENCRYPTION_KEY", "too-short-key-canary")
+	_, err = Load()
+	if err == nil || !strings.Contains(err.Error(), "ENCRYPTION_KEY") || strings.Contains(err.Error(), "too-short-key-canary") {
+		t.Fatalf("short key: %v", err)
+	}
+	os.Unsetenv("ENCRYPTION_KEY")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ENCRYPTION_KEY is required") {
+		t.Fatalf("missing key: %v", err)
+	}
+}
+
 func TestLoadJWTSecretRequired(t *testing.T) {
+	t.Setenv("ENCRYPTION_KEY", testEncryptionKey)
 	os.Unsetenv("JWT_SECRET")
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "JWT_SECRET is required") {
@@ -87,6 +112,7 @@ func TestLoadJWTSecretRequired(t *testing.T) {
 }
 
 func TestLoadSecretNeverInError(t *testing.T) {
+	setRequired(t)
 	t.Setenv("JWT_SECRET", "short-secret-canary")
 	_, err := Load()
 	if err == nil || strings.Contains(err.Error(), "short-secret-canary") {

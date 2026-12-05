@@ -62,6 +62,7 @@ One SQLite database `DATA_DIR/postfach.db` (pure-Go driver, migrations at startu
 |-------|---------|
 | `/` | Home (placeholder until search lands) |
 | `/login` | Sign in; sign-up only while `GET /api/v1/auth/config` reports `registrationOpen` |
+| `/accounts` | Mailboxes: list (cards below `md`, table from `md`), add/edit dialog (connection, "Test connection", "Load folders" with the folder picker), enable/disable, delete with confirmation; import accounts carry an "Import" badge and edit only name and enabled |
 | `/settings` | Change password |
 
 All routes use `rootRoute` as parent with full paths (flat structure). Every route except `/login` redirects to `/login` without a session.

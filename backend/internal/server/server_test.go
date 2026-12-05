@@ -37,7 +37,7 @@ func TestReadyzFailsWhenDataDirIsAFile(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := newTestApp(t, func(c *config.Config) { c.DataDir = file })
+	a := newTestApp(t, withConfig(func(c *config.Config) { c.DataDir = file }))
 	expectStatus(t, a.request(t, http.MethodGet, "/readyz", "", ""), http.StatusServiceUnavailable)
 }
 
@@ -49,7 +49,7 @@ func TestSPAFallbackServesIndexWithCSP(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(static, "app.js"), []byte("console.log(1)"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := newTestApp(t, func(c *config.Config) { c.StaticDir = static })
+	a := newTestApp(t, withConfig(func(c *config.Config) { c.StaticDir = static }))
 
 	rec := a.request(t, http.MethodGet, "/messages/42", "", "")
 	expectStatus(t, rec, http.StatusOK)
