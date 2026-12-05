@@ -1,93 +1,194 @@
 # Self-hosting
 
-Postfach runs as one container. Build the image with `task build` (tag `postfach`) and start it with `docker compose up -d` (or `task up`). Data lives in the named volume mounted on `/app/data`.
+Postfach runs as one container: the Go server serves the web UI and the API on port 8080 and keeps all data in `/app/data`. The image runs as an unprivileged user (`postfach`) and has `/app/postfach` as its entrypoint (`serve` is the default command).
+
+## Installation
+
+1. Build the image (needs Docker, [Task](https://taskfile.dev) and Bun, which reads the pinned versions):
+
+   ```sh
+   task build
+   ```
+
+   `task build` passes `GO_VERSION` (from `backend/go.mod`), `BUN_VERSION` (from `frontend/package.json`) and the version, commit and date to `docker build` and tags the image `postfach`. Images are not published; build them yourself.
+
+2. Create the secrets in `.env` next to `compose.yml`, readable only by you:
+
+   ```sh
+   umask 077
+   printf 'JWT_SECRET=%s\nENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -base64 32)" > .env
+   ```
+
+3. Start it:
+
+   ```sh
+   docker compose up -d        # or: task up (builds first)
+   ```
+
+   `compose.yml` uses the local image (`pull_policy: never`), publishes port 8080 and keeps the data in the named volume `app-data` on `/app/data`. Optional settings are listed there as comments.
+
+4. Open the web UI and create your account. Sign-up is open only until the first user exists (see `REGISTRATION_ENABLED`).
+
+**Upgrades:** pull the new source, `task build`, `docker compose up -d`. Database migrations run at startup; back up the data directory first (see below).
 
 ## Configuration
 
-All settings are environment variables, validated at startup. An invalid value stops the server with a message naming the variable (never its value).
+All settings are environment variables, validated at startup. An invalid value stops the server with a message that names the variable, never its value.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `PORT` | `8080` | HTTP port (1..65535) |
-| `DATA_DIR` | `./data` (`/app/data` in the image) | Database and message files |
+| `JWT_SECRET` | required | Secret for signing login tokens, at least 32 bytes (`openssl rand -hex 32`). Changing it signs everyone out |
+| `ENCRYPTION_KEY` | required | Key for the stored mailbox passwords (AES-256-GCM): 32 bytes, or base64 of 32 bytes (`openssl rand -base64 32`) |
+| `PORT` | `8080` | HTTP port, 1..65535 |
+| `DATA_DIR` | `./data` (`/app/data` in the image) | Database and message files; must be writable |
+| `STATIC_DIR` | unset (`/app/static` in the image) | Directory of the built web UI; unset serves the API only |
 | `LOG_FORMAT` | `text` (`json` in the image) | `text` or `json` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
-| `ENVIRONMENT` | `development` (`production` in the image) | Free-form label for the startup log |
-| `CORS_ORIGIN` | unset | Allowed origin for cross-origin requests (only for development) |
-| `STATIC_DIR` | unset (`/app/static` in the image) | Directory of the built frontend; unset serves the API only |
-| `JWT_SECRET` | required | Secret for signing login tokens, at least 32 bytes. Generate with `openssl rand -hex 32`. Changing it signs everyone out |
-| `ENCRYPTION_KEY` | required | Key for the stored mailbox passwords (AES-256-GCM): 32 bytes, or base64 of 32 bytes. Generate with `openssl rand -base64 32` |
-| `MAX_MESSAGE_SIZE` | `104857600` (100 MiB) | Largest message a backup or import stores, in bytes (1 MiB to 1 GiB); larger ones are skipped and reported |
-| `BACKUP_INTERVAL` | `0` (off) | Run "back up all" for every user at this interval (Go duration, `0` or at least `5m`, e.g. `24h`); mailboxes still running are skipped |
+| `ENVIRONMENT` | `development` (`production` in the image) | Free-form label in the startup log |
+| `CORS_ORIGIN` | unset | Allowed origin for cross-origin requests; only needed for development |
 | `REGISTRATION_ENABLED` | unset | Unset: sign-up is open until the first user exists. `true`: always open. `false`: always closed |
-| `AUTH_RATE_LIMIT` | `10` | Login and sign-up requests per client IP and window; `0` disables the limit |
-| `AUTH_RATE_WINDOW` | `1m` | Window of the rate limit (Go duration, positive) |
-| `TRUST_PROXY` | `false` | Take the client IP from `X-Real-IP` / `X-Forwarded-For`. Only enable behind a reverse proxy that sets these headers |
+| `AUTH_RATE_LIMIT` | `10` | Login and sign-up requests per client IP and window, ≥ 0; `0` disables the limit |
+| `AUTH_RATE_WINDOW` | `1m` | Window of the rate limit (Go duration, > 0) |
+| `TRUST_PROXY` | `false` | Take the client IP from `X-Real-IP` / `X-Forwarded-For` (for the rate limit). Enable only behind a reverse proxy that sets these headers |
+| `MAX_MESSAGE_SIZE` | `104857600` (100 MiB) | Largest message a backup or import stores, in bytes, 1048576 (1 MiB) to 1073741824 (1 GiB); larger ones are skipped and listed. Raising it later does not fetch messages a backup already skipped |
+| `BACKUP_INTERVAL` | `0` (off) | Run "back up all" for every user at this interval (Go duration: `0`, or at least `5m`, e.g. `24h`); mailboxes whose backup is still running are skipped |
+
+**`ENCRYPTION_KEY`** encrypts the mailbox passwords in the database. Keep it together with your backups of the data directory: without it the stored passwords cannot be decrypted, and every mailbox needs its password entered again (connection tests and backups report `credentials_unreadable`). Postfach does not encrypt the mail itself; use disk encryption for that.
+
+## Reverse proxy
+
+Postfach speaks plain HTTP; put a TLS-terminating reverse proxy in front of it when it is reachable from other machines, and set `TRUST_PROXY=true` so the login rate limit sees the real client IP. Downloads of large messages are streamed, so do not limit response time too strictly.
+
+Caddy:
+
+```caddyfile
+mail.example.com {
+	reverse_proxy postfach:8080
+}
+```
+
+nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name mail.example.com;
+    # ssl_certificate ...
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+The server sends its own security headers (a Content Security Policy for the web UI, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`); the proxy does not need to add any.
+
+## Mailboxes
+
+Add mailboxes in the web UI under **Mailboxes → Add mailbox**: name, IMAP server, port, security, username and password. **Test connection** checks the login; **Load folders** lists the server's folders to pick from. A folder with **Include subfolders** also backs up every folder below it, now and later (e.g. `archive` with `archive/2024`, `archive/2025`, …). Folders that disappear are reported as missing; the others still run.
+
+- **Security:** `TLS` (implicit TLS, usually port 993) is the default and recommended. `STARTTLS` (usually port 143) upgrades a plain connection. `None` sends the password and all mail unencrypted and is only for a trusted network. Certificates are always verified; servers with self-signed certificates are not supported.
+- The password is stored encrypted and never shown again; leave the field empty when editing to keep it. The stored password is only used for the stored server, port, security and username: change any of them and you must enter the password again (so a stolen session cannot send it elsewhere).
+- Changing the server, port or username makes the next backup read every folder from the start, as for a new mailbox; messages already archived are recognised and not stored twice.
+- **Test connection** and **Load folders** make the server connect to the host and port a signed-in user enters. With sign-up closed after the first user, that is only you.
+- A disabled mailbox is skipped by "Back up all" and the schedule. Deleting a mailbox removes its settings, its backup history and the messages no other mailbox holds.
+
+### Gmail
+
+Gmail is an ordinary IMAP mailbox with an app password:
+
+1. Turn on 2-Step Verification for the Google account.
+2. Create an app password at <https://myaccount.google.com/apppasswords> (the name is free, e.g. "Postfach"). Google shows 16 letters once; copy them.
+3. Make sure IMAP access is enabled in Gmail (**Settings → See all settings → Forwarding and POP/IMAP**, if your account still shows the option).
+4. In Postfach: server `imap.gmail.com`, port `993`, security `TLS`, username = your Gmail address, password = the app password (spaces do not matter to Google, but enter it without them to be safe).
+
+Gmail shows labels as folders. System folders sit under `[Gmail]` and are named in the account's language, e.g. `[Gmail]/Sent Mail` or `[Gmail]/Gesendet`, `[Gmail]/All Mail` or `[Gmail]/Alle Nachrichten`; **Load folders** shows the real names. A message with several labels appears in several folders, and `[Gmail]/All Mail` contains every message: Postfach stores each message once anyway and records every label it was seen under, so selecting `All Mail` together with labels costs only download time. Gmail limits how much a client may download per day; a very large first backup may stop with errors and simply continues with the next run.
+
+If Google ever stops accepting app passwords, Postfach would need OAuth sign-in, which it does not have yet.
 
 ## Backups
 
 A backup copies every new message of the selected folders into the archive:
 
-- **Read-only:** Postfach opens folders with `EXAMINE` and downloads with `BODY.PEEK[]`, so it never changes the mailbox, not even the read flag. It never moves, copies, deletes or flags anything.
-- **Incremental:** per folder it remembers the `UIDVALIDITY` and the highest message UID it has finished, and next time asks only for newer UIDs. A folder without new mail is not even searched. When the server changes a folder's `UIDVALIDITY` (e.g. after a server migration), the folder is read again from the start; messages already in the archive are recognised by content and not stored twice.
-- **Deduplicated:** a message is stored once however many folders, runs or mailboxes it appears in (Gmail labels included). Each place it was seen is recorded.
+- **Read-only:** folders are opened with `EXAMINE` and messages downloaded with `BODY.PEEK[]`, so the mailbox never changes, not even the read flag. Nothing is moved, copied, deleted or flagged.
+- **Incremental:** per folder Postfach remembers the `UIDVALIDITY` and the highest UID it has finished, and next time asks only for newer UIDs; a folder without new mail is not even searched. When the server changes a folder's `UIDVALIDITY` (e.g. after a server migration), the folder is read again from the start, and messages already in the archive are recognised by content and not stored twice.
+- **Deduplicated:** a message (identified by the SHA-256 of its bytes) is stored once however many folders, runs or mailboxes it appears in; every place it was seen is recorded and shown.
 - **Resumable:** each message is committed on its own, and the folder's position only advances after the commit. A dropped connection or a stopped server loses at most the message in transfer; the next run continues there. Runs that were running when the server stopped are shown as `interrupted`.
-- **Problems:** a message larger than `MAX_MESSAGE_SIZE` is skipped and listed in the run. A message the server refuses to deliver is tried again by the next two runs and then given up. A missing folder is reported; the other folders still run. Logs contain IDs, counts and error codes only.
-- **Retention:** mail deleted or moved on the server stays in Postfach. Only deleting a mailbox in Postfach removes mail (and only messages no other mailbox holds).
-- Backups start by hand ("Back up now" per mailbox, "Back up all") or every `BACKUP_INTERVAL`. One mailbox never has two runs at once. On shutdown, running backups stop at a message boundary (the server waits up to 15 s).
-
-## Data directory
-
-Everything Postfach keeps lives in `DATA_DIR` (`/app/data` in the container):
-
-- `postfach.db` (with `postfach.db-wal` and `postfach.db-shm`): SQLite database with users, mailboxes, message metadata, locations and the full-text index.
-- `messages/ab/cd/<sha256>.eml`: every stored message once, as its original bytes, named by the SHA-256 of its content.
-- `tmp/`: staging files of messages being written. Files older than 24 hours are removed at startup.
-
-The server refuses to start when `DATA_DIR` cannot be created or written.
+- **Problems are reported, not fatal:** messages larger than `MAX_MESSAGE_SIZE` are skipped and listed (and not fetched again, even after raising the limit); a message the server refuses to deliver, or leaves out of its answer, is counted as failed, tried again by the next two runs and then given up (the messages after it are not downloaded again); a missing folder is reported; a connection error fails that folder and the next folder reconnects. The run history (newest 100 runs per mailbox) shows the counters and every issue.
+- **Retention:** mail deleted or moved on the server stays in Postfach. Only deleting a mailbox in Postfach removes mail, and only messages no other mailbox (or import) holds.
+- Backups start by hand (**Back up now** per mailbox, **Back up all**) or every `BACKUP_INTERVAL`. A mailbox never has two runs at once. A mailbox without any selected folder fails its runs with `no_folders`. On shutdown, running backups stop at a message boundary; the server waits up to 15 s for them.
 
 ## Importing a Mailstore Home archive
 
-Postfach can take over the archive of Mailstore Home through its EML export:
+Postfach takes over an existing Mailstore Home archive through its EML export.
 
-1. In Mailstore Home choose **Export Email to → Directory in the File System (EML format)** and export the archive (keep the folder structure).
-2. Mount the export directory read-only into the container, e.g. in `compose.yml`: `- ./mailstore-export:/import:ro`, and recreate the container.
-3. Run the import as the user who should own the mail (the account you sign in with):
+1. **Export in Mailstore Home:** choose **Export Email to → Directory in the File System (EML format)**, select the archive folders (or the whole archive) and a target directory, and keep the folder structure. Copy the export to the Docker host, e.g. to `./mailstore-export` next to `compose.yml`.
+2. **Mount it read-only** by enabling the commented line in `compose.yml`:
 
-   ```sh
-   docker exec postfach /app/postfach import-eml --user you@example.com --account-label "Mailstore" /import
+   ```yaml
+       volumes:
+         - app-data:/app/data
+         - ./mailstore-export:/import:ro
    ```
 
-What it does:
+   and recreate the container: `docker compose up -d`. The files must be readable by the container's user (world-readable is enough: `chmod -R a+rX mailstore-export`).
+3. **Run the import** for the Postfach user who should own the mail (the email you sign in with):
 
-- It reads the same configuration as the server and can run while the server is running.
-- It walks the directory recursively and imports every `*.eml` file (any case); other files and symbolic links are ignored. Files larger than 100 MiB are skipped.
-- The messages go into a mailbox of kind "Import" named after `--account-label`; a later run with the same label adds to it. The directory structure becomes the folders (files directly in the directory are in folder `/`).
-- A message whose bytes are already archived (from IMAP or an earlier import) is not stored again. In addition, for imports only, a file whose `Message-ID`, `Date` and `From` address all equal a stored message counts as a duplicate, because exports may re-encode a message. A re-encoded copy whose `Message-ID`, `Date` or `From` differ from its IMAP copy is kept as a separate message.
-- Running it again with the same directory stores nothing new.
-- It prints progress every 500 files and a summary (`files`, `stored`, `duplicates`, `skipped`, `failed`); only the paths of failed files are printed, never message headers or contents. Exit code: `0` when the import ran (even with failed files), `1` when it could not start (unknown user, missing or unreadable directory) or was interrupted, `2` for wrong arguments.
+   ```sh
+   docker compose exec postfach /app/postfach import-eml --user you@example.com --account-label "Mailstore" /import
+   ```
 
-## Health and metrics
+   (With plain Docker: `docker exec <container> /app/postfach import-eml …`.) The server keeps running; the import uses the same configuration and data directory.
 
-- `GET /healthz` — the process is up.
-- `GET /readyz` — the database answers and the data directory is writable.
-- `GET /metrics` — Prometheus metrics: HTTP requests (`http_requests_total`, `http_request_duration_seconds`, `http_active_requests`, labelled by method, route pattern and status), Go and process metrics, `postfach_archive_messages` (stored messages of all users), `postfach_backup_runs_total{outcome="succeeded|partial|failed|interrupted"}`, `postfach_backup_messages_total{result="stored|duplicate|skipped|failed"}`, `postfach_backup_bytes_total` and `postfach_backup_run_duration_seconds`. No label contains a mailbox name, host or address.
+What the import does:
 
-## Secrets
+- It walks `/import` recursively and imports every `*.eml` file (any case). Other files and symbolic links are ignored. Files larger than `MAX_MESSAGE_SIZE` are skipped.
+- The messages go into a mailbox of kind **Import** named after `--account-label`; a later run with the same label adds to it. The directory structure becomes the folders (files directly in `/import` are in folder `/`), so the search's folder filter works as in Mailstore. Messages without a `Date` header are sorted by the file's time.
+- A message whose bytes are already archived (from IMAP or an earlier import) is not stored again; it only gets the import location.
+- **Import-only duplicate rule:** exports may re-encode a message, so for imports a file also counts as a duplicate when its non-empty `Message-ID`, its `Date` and its `From` address all equal those of a stored message. IMAP backups never use this rule. A consequence: a re-encoded export copy whose `Message-ID`, `Date` or `From` differs from its IMAP copy is kept as a separate message, and both show up in the search.
+- Running it again with the same directory stores nothing new (everything counts as `duplicates`), so an interrupted import can simply be started again.
+- Output: progress every 500 files and a summary line `summary: files=… stored=… duplicates=… skipped=… failed=…`. Only the relative paths of failed files are printed, never headers or contents.
+- Exit code: `0` when the import ran (also with failed files), `1` when it could not start (unknown user, missing or unreadable directory, invalid label) or was interrupted (Ctrl-C), `2` for wrong arguments.
 
-Create the two required secrets once and keep them in `.env` next to `compose.yml` (readable only by you):
+The import mailbox appears under **Mailboxes** with an "Import" badge. It has no connection and no backups; you can rename, disable or delete it like any mailbox. Remove the mount again once the import is done.
+
+## Data directory and backing up Postfach
+
+Everything lives in `DATA_DIR` (`/app/data`, the `app-data` volume):
+
+- `postfach.db` with `postfach.db-wal` and `postfach.db-shm`: the SQLite database (users, mailboxes with encrypted passwords, message metadata, where each message was seen, the full-text index, backup state and history).
+- `messages/ab/cd/<sha256>.eml`: each message once, as its original bytes, named by the SHA-256 of its content. Files are checked against their name before they are served.
+- `tmp/`: staging files of messages being written; files older than 24 hours are removed at startup.
+
+The server refuses to start when `DATA_DIR` cannot be created or written; `/readyz` reports when it stops being writable.
+
+To back up Postfach, copy the whole data directory together with `.env` (for `ENCRYPTION_KEY`). For a consistent copy stop the container first, e.g.:
 
 ```sh
-umask 077
-printf 'JWT_SECRET=%s\nENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -base64 32)" > .env
+docker compose stop
+docker run --rm -v <project>_app-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/postfach-data.tgz -C /data .
+docker compose start
 ```
 
-`ENCRYPTION_KEY` encrypts the mailbox passwords in the database. Keep it with your backups: without it the stored passwords cannot be decrypted, and every mailbox has to get its password entered again (the API answers `credentials_unreadable`). Mail itself is not encrypted by Postfach; use disk encryption for that.
+(`docker volume ls` shows the volume's real name.) Without stopping, take the database with SQLite's online backup (`sqlite3 postfach.db ".backup /backup/postfach.db"`) and then copy `messages/`; copying `messages/` after the database is safe because message files are only added, and a file without a database row is harmless. Postfach has no built-in backup of itself.
 
-## Mailboxes
+Database writes are committed with SQLite's `synchronous=NORMAL` in WAL mode: a crash of the process loses nothing committed, a power loss may roll back the last few messages, which the next backup run fetches again.
 
-Mailboxes are added in the web UI under "Mailboxes". Postfach only reads from them.
+## Health, metrics and logs
 
-- **Security:** `TLS` (implicit TLS, usually port 993) is the default and recommended. `STARTTLS` (usually port 143) upgrades a plain connection. `None` sends the password and all mail unencrypted and is only for a trusted network. Certificates are always verified; self-signed server certificates are not supported.
-- **Gmail:** use `imap.gmail.com`, port 993, TLS, and an [app password](https://myaccount.google.com/apppasswords) (needs 2-step verification and IMAP enabled in the Gmail settings).
-- "Test connection" and "Load folders" make the server open a connection to the host and port entered by a signed-in user. With registration closed after the first user, that is only you.
+- `GET /healthz`: the process is up.
+- `GET /readyz`: the database answers and the data directory is writable (`503` otherwise).
+- `GET /metrics`: Prometheus metrics:
+  - HTTP: `http_requests_total{method,route,code}`, `http_request_duration_seconds{method,route}`, `http_active_requests` (`route` is the route pattern, never a concrete ID or query);
+  - Go runtime and process metrics;
+  - `postfach_archive_messages`: stored messages of all users;
+  - `postfach_backup_runs_total{outcome="succeeded|partial|failed|interrupted"}`, `postfach_backup_messages_total{result="stored|duplicate|skipped|failed"}`, `postfach_backup_bytes_total`, `postfach_backup_run_duration_seconds`.
+
+  No label contains a mailbox name, host or address. The endpoint is public; restrict it at the proxy if needed.
+- `GET /api/version`: version, commit and build date.
+
+**Logs** go to stdout (JSON in the image). They contain IDs (user, mailbox, run, message row), counts, durations, folder positions and error codes. They never contain passwords, tokens, email addresses, usernames, hosts, folder names, subjects, bodies, file names, search queries or IMAP server text, and the access log records paths without query strings.

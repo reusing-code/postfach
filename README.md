@@ -1,14 +1,46 @@
 # Postfach
 
-Postfach is a self-hosted, web-based personal email archive. It backs up the folders you choose from your IMAP mailboxes (Gmail included) into its own archive, stores every message once however often it turns up, and lets you search and read the whole archive in the browser. It is meant to replace Mailstore Home.
+Postfach is a self-hosted, web-based archive for your personal email. It backs up the folders you choose from your IMAP mailboxes (Gmail included) into its own archive, keeps every message once however often it turns up, and lets you search and read the whole archive in the browser, on a laptop or a phone. It replaces Mailstore Home.
 
-**Status:** under construction. See `docs/` for the parts that exist.
+## Features
+
+- **Backups of chosen folders** from any IMAP mailbox (TLS, STARTTLS), e.g. `archive/` with all its year subfolders and `Sent`. Gmail works with an app password.
+- **Read-only:** Postfach never changes your mailbox, not even the read flag.
+- **Incremental and resumable:** each run fetches only new messages; an interrupted run continues where it stopped.
+- **No duplicates:** a message is stored once, whether it shows up again in a later run, in another folder (or Gmail label) or in another mailbox. Mail deleted on the server stays in the archive.
+- **Full-text search** over subject, people, body text and attachment names, with filters for mailbox, folder, date and attachments. Accents are ignored (`muller` finds `Müller`).
+- **Safe message view:** HTML mail is sanitised and shown in a sandbox, remote images are blocked until you allow them per message, attachments are always downloads, and the original `.eml` is one click away.
+- **Mailstore Home import** of an EML export, with the same deduplication.
+- **Backups on demand** ("Back up now", "Back up all") or on a schedule, with a run history.
+- English and German UI. Logs contain IDs, counts and error codes, never mail content or credentials.
+
+Postfach is a Go server with an embedded SQLite database (full-text search with FTS5) and a React frontend, shipped as one container. Messages are kept as their original `.eml` files.
+
+## Quick start
+
+You need Docker with Compose, [Task](https://taskfile.dev) and Bun (only for the image build's version lookup).
+
+```sh
+git clone <this repository> postfach && cd postfach
+task build                      # builds the image "postfach"
+umask 077
+printf 'JWT_SECRET=%s\nENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -base64 32)" > .env
+docker compose up -d
+```
+
+Open http://localhost:8080, create your account (sign-up closes after the first user), add a mailbox under **Mailboxes**, pick its folders and press **Back up now**. Keep `.env` safe: `ENCRYPTION_KEY` is needed to read the stored mailbox passwords.
 
 ## Documentation
 
-- [Self-hosting](docs/self-hosting.md) — configuration and deployment
+- [Self-hosting](docs/self-hosting.md): configuration, reverse proxy, Gmail, importing from Mailstore Home, backing up Postfach, metrics
 - [REST API](docs/api.md)
 - [Development](docs/development.md)
+
+## Planned
+
+- AI-assisted inbox triage before a backup (suggestions for deleting, filing and moving mail, confirmed by you). This will be the first feature that writes to a mailbox.
+- Gmail sign-in with OAuth, only if app passwords stop working.
+- Searching inside attachments (PDF and office documents).
 
 ## License
 

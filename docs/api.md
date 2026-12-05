@@ -1,8 +1,36 @@
 # REST API reference
 
-Paths in the tables are relative to `/api/v1` unless they start with `/api/version` or a root path. Requests and responses are JSON. Errors have the shape `{"error": "<message>", "code": "<code>"}`; `code` is a stable machine-readable value where the endpoint defines one, and messages never contain credentials or mail content. A JSON body over 1 MiB is refused with `413` and code `body_too_large`; unknown fields are refused with `400`.
+Paths in the tables are relative to `/api/v1` unless they start with `/api/version` or a root path. Requests and responses are JSON (downloads excepted); times are RFC 3339 in UTC, IDs of users, mailboxes and runs are UUIDs, message IDs are integers.
 
-Protected routes need `Authorization: Bearer <token>` (a login JWT). Every `/api/v1/*` route except `/auth/register`, `/auth/login` and `/auth/config` is protected; without a valid token it answers `401 {"error":"unauthorized"}`. A token is refused when it is expired, signed with another secret, belongs to a deleted user, or was issued before the user's last password change.
+Protected routes need `Authorization: Bearer <token>` (a login JWT). Every `/api/v1/*` route except `/auth/register`, `/auth/login` and `/auth/config` is protected; without a valid token it answers `401 {"error":"unauthorized"}`. A token is refused when it is expired, signed with another secret, belongs to a deleted user, or was issued before the user's last password change. Another user's objects are always `404 not_found`, never `403`.
+
+## Errors
+
+Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stable and meant for programs (the web UI translates it); `error` is an English message that never contains credentials, mail content or IMAP server text. A few errors have no `code`: `401 {"error":"unauthorized"}`, `400 {"error":"invalid request body"}` (malformed JSON, unknown fields, wrong types) and `400` for a malformed UUID in the path (`invalid account id`, `invalid run id`).
+
+| Code | Status | Where |
+|------|--------|-------|
+| `invalid_input` | 400 | A field violates a rule (the message names it); a malformed message or part ID |
+| `invalid_query` | 400 | `GET /messages` with a malformed parameter |
+| `password_required` | 400 | Connection test, folder list or update that would reuse the stored password for another `host`, `port`, `security` or `username` |
+| `query_too_long` | 400 | `GET /messages` with `q`, `from`, `to` or `folder` over 512 bytes |
+| `invalid_credentials` | 401 | Login with an unknown email or a wrong password |
+| `registration_closed` | 403 | Sign-up while registration is closed |
+| `wrong_password` | 403 | Password change with a wrong current password |
+| `not_found` | 404 | Unknown or another user's mailbox, run, message or part |
+| `email_taken` | 409 | Sign-up with a registered email |
+| `not_imap` | 409 | Connection change, connection test, folder list or backup of an import mailbox |
+| `backup_running` | 409 | Starting a backup or deleting a mailbox while its backup is queued or running |
+| `account_disabled` | 409 | Starting a backup of a disabled mailbox |
+| `conflict` | 409 | Another conflicting write |
+| `body_too_large` | 413 | JSON body over 1 MiB |
+| `auth_failed`, `connect_failed`, `tls_failed`, `timeout`, `protocol_error`, `credentials_unreadable` | 422 | Connection test and folder list, see [Mailbox accounts](#mailbox-accounts) |
+| `rate_limited` | 429 | Login or sign-up over the per-IP budget (with `Retry-After`) |
+| `internal_error` | 500 | An error on the server (logged without private data) |
+| `blob_corrupt`, `blob_missing` | 500 | The stored file of a message is damaged or gone |
+| `shutting_down` | 503 | Starting a backup while the server stops |
+
+Backup runs carry their own `errorCode` (see [Backups](#backups)).
 
 ## Service
 
@@ -10,7 +38,7 @@ Protected routes need `Authorization: Bearer <token>` (a login JWT). Every `/api
 |--------|------|-------------|
 | GET | `/healthz` | Liveness: `{"status":"ok"}` |
 | GET | `/readyz` | Readiness: `200 {"status":"ok"}` when the database answers and the data directory is writable, else `503` |
-| GET | `/metrics` | Prometheus metrics (HTTP request counters and durations by route pattern) |
+| GET | `/metrics` | Prometheus metrics (HTTP, Go runtime, archive and backup metrics; see [self-hosting](self-hosting.md#health-metrics-and-logs)) |
 | GET | `/api/version` | `{"version", "commit"?, "buildDate"?}` |
 
 ## Authentication
@@ -116,7 +144,7 @@ Start errors: `404 not_found` (unknown or another user's mailbox), `409 backup_r
 
 - `trigger`: `manual`, `all` ("back up all") or `schedule` (`BACKUP_INTERVAL`).
 - `state`: `running`; `succeeded` (every folder done, nothing failed; skipped `too_large` messages do not count as problems); `partial` (at least one folder done, but a folder failed or is missing, or a message failed); `failed` (no folder could be backed up, or the login failed; `errorCode` says why); `interrupted` (the server stopped during the run; the next run continues where it stopped).
-- `errorCode`: the first problem of the run: a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `timeout`, `protocol_error`), `folder_missing`, `no_folders` (no folder is selected; the run fails without connecting), `credentials_unreadable`, or `internal_error` (database or disk on the Postfach side).
+- `errorCode`: the first problem of the run: a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `timeout`, `protocol_error`), `folder_missing`, `no_folders` (no folder is selected; the run fails without connecting), `credentials_unreadable`, `not_found`/`not_imap` (the mailbox was deleted or is no IMAP mailbox), or `internal_error` (database or disk on the Postfach side); empty for a clean run. Folders failed by a server stop have `interrupted`.
 - Counters: `seen` new messages (UIDs above the folder's watermark, plus retries), `fetched` bodies downloaded, `stored` new in the archive, `duplicates` downloaded but already archived (same bytes, e.g. moved between folders), `skipped` larger than `MAX_MESSAGE_SIZE`, `failed` refused by the server, `bytes` downloaded.
 - Folder `state`: `running`, `done`, `skipped_unchanged` (nothing new since the last run), `failed` (with a connection code, or `interrupted`), `missing` (`folder_missing`: the selected folder does not exist).
 - `issues` (at most 200 per run): `too_large` (skipped), `fetch_refused` (the server refused to deliver the message or left it out of its answer although it still exists; it is tried again by the next two runs), `given_up` (refused on the third try; not tried again).

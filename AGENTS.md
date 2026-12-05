@@ -50,7 +50,15 @@ Jobs use no `uses:` steps: a shallow `git fetch` of `$GITHUB_SHA` with the job t
 
 ## Architecture overview
 
-Postfach is a self-hosted personal email archive (a Mailstore Home replacement). One Go binary serves the API and the SPA; data lives in `DATA_DIR`. See `backend/AGENTS.md` for the backend design.
+Postfach is a self-hosted personal email archive (a Mailstore Home replacement). One Go binary (`postfach`) serves the API and the SPA (`serve`) and imports Mailstore EML exports (`import-eml`); data lives in `DATA_DIR`. The main flows:
+
+- **Accounts and auth:** JWT login; sign-up only for the first user by default; every row belongs to one user. Mailbox passwords are stored AES-GCM-encrypted with `ENCRYPTION_KEY`.
+- **Backup:** strictly read-only IMAP (`EXAMINE`, `UID SEARCH`, `UID FETCH BODY.PEEK[]`), incremental per folder by `UIDVALIDITY`/UID watermark, bodies streamed to staged files, one transaction per message; runs are started by hand, by "back up all" or by `BACKUP_INTERVAL`, and kept as history.
+- **Import:** `postfach import-eml` walks an EML export into an import mailbox through the same ingest and dedup, plus the import-only duplicate rule.
+- **Search:** SQLite FTS5 over subject, addresses, body text and attachment names; user input is always translated into quoted terms.
+- **Message view:** the server sanitises HTML (bluemonday + a post-pass for images and links), the SPA shows it in a sandboxed `srcdoc` iframe with its own CSP, remote images are blocked until a per-message opt-in, attachments are always downloads.
+
+No feature writes to a mailbox; AI-assisted triage is a planned follow-up. See `backend/AGENTS.md` and `frontend/AGENTS.md` for the designs.
 
 ### Storage schema
 
