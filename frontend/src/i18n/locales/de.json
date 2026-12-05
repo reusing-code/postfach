@@ -1,7 +1,6 @@
 {
   "app": {
-    "title": "Postfach",
-    "tagline": "Dein persönliches E-Mail-Archiv"
+    "title": "Postfach"
   },
   "nav": {
     "main": "Hauptnavigation",
@@ -46,7 +45,12 @@
     "save": "Speichern",
     "delete": "Löschen",
     "confirm": "Bist du sicher?",
-    "actions": "Aktionen"
+    "actions": "Aktionen",
+    "pagination": {
+      "previousPage": "Vorige Seite",
+      "nextPage": "Nächste Seite",
+      "page": "Seite {{page}}"
+    }
   },
   "errors": {
     "invalid_input": "Bitte prüfe deine Eingabe: {{detail}}",
@@ -189,5 +193,40 @@
       "interrupted": "Sicherung von {{name}} wurde unterbrochen; der nächste Lauf macht weiter.",
       "running": "Sicherung von {{name}} läuft."
     }
+  },
+  "search": {
+    "label": "Archiv durchsuchen",
+    "placeholder": "Mails suchen: Wörter, \"Phrasen\", Präfix*",
+    "total_one": "{{count}} Nachricht",
+    "total_other": "{{count}} Nachrichten",
+    "noResults": "Keine passenden Nachrichten.",
+    "noAccounts": "Noch kein Postfach. Füge eines hinzu und sichere es, um das Archiv zu füllen.",
+    "addAccount": "Postfach hinzufügen",
+    "pages": "Ergebnisseiten",
+    "hasAttachments": "Hat Anhänge",
+    "sort": {
+      "label": "Sortierung",
+      "relevance": "Beste Treffer",
+      "date": "Neueste zuerst"
+    },
+    "filters": {
+      "title": "Filter",
+      "titleActive": "Filter (aktiv)",
+      "account": "Postfach",
+      "allAccounts": "Alle Postfächer",
+      "importAccount": "{{name}} (Import)",
+      "folder": "Ordner",
+      "allFolders": "Alle Ordner",
+      "folderCount": "{{folder}} ({{count}})",
+      "dateFrom": "Ab Datum",
+      "dateTo": "Bis Datum",
+      "attachments": "Mit Anhängen",
+      "clear": "Filter zurücksetzen"
+    }
+  },
+  "message": {
+    "back": "Zurück zur Suche",
+    "unknownSender": "(kein Absender)",
+    "noSubject": "(kein Betreff)"
   }
 }

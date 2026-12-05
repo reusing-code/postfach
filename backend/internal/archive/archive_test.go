@@ -24,7 +24,7 @@ type env struct {
 	store *Store
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t testing.TB) *env {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "postfach.db")
@@ -46,7 +46,7 @@ func newEnv(t *testing.T) *env {
 	return &env{db: sqlDB, path: path, blobs: blobs, in: NewIngester(sqlDB, blobs), store: NewStore(sqlDB, blobs)}
 }
 
-func mustExec(t *testing.T, sqlDB *sql.DB, q string, args ...any) {
+func mustExec(t testing.TB, sqlDB *sql.DB, q string, args ...any) {
 	t.Helper()
 	if _, err := sqlDB.Exec(q, args...); err != nil {
 		t.Fatal(err)

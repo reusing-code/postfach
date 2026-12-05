@@ -122,3 +122,30 @@ Start errors: `404 not_found` (unknown or another user's mailbox), `409 backup_r
 - `issues` (at most 200 per run): `too_large` (skipped), `fetch_refused` (the server refused to deliver the message or left it out of its answer although it still exists; it is tried again by the next two runs), `given_up` (refused on the third try; not tried again).
 - `currentFolder` is set while a run is running. Poll `GET /runs/{runId}` (the UI polls every 2 s) for progress.
 - The history keeps the newest 100 runs per mailbox. Only run records are pruned, never mail.
+
+## Search
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/messages` | Search the user's archive → `{items: [Hit], total, page, pageSize}` |
+| GET | `/archive/folders` | The archived folders → `{items: [{accountId, accountName, folder, messages}]}` (for the folder filter) |
+
+Query parameters of `/messages` (all optional):
+
+| Parameter | Meaning |
+|-----------|---------|
+| `q` | Full-text query (≤ 512 bytes), see below |
+| `accountId` | Only messages seen in this mailbox (UUID) |
+| `folder` | Only messages seen in this folder (with `accountId`: of that mailbox) |
+| `from` | Substring of the sender's name or address (case-insensitive; `%` and `_` are literal) |
+| `to` | Substring of a To or Cc name or address |
+| `dateFrom`, `dateTo` | `YYYY-MM-DD`, inclusive, UTC; the message date (`Date` header, else the IMAP internal date or the file time) |
+| `hasAttachments` | `true` or `false` (inline images do not count) |
+| `sort` | `relevance` (default with `q`) or `date` (newest first; always used without `q`) |
+| `page`, `pageSize` | 1-based page (default 1) and size 1..200 (default 50) |
+
+Errors: `400 invalid_query` for a malformed parameter, `400 query_too_long` for `q`, `from`, `to` or `folder` over 512 bytes. Any text in `q` is safe: it never causes a server error.
+
+`Hit`: `{id, date, from: {name, address}, to: [{name, address}], subject, snippet, hasAttachments, size, locations: [{accountId, accountName, folder}]}`. `id` is the message ID of `/messages/{id}`. `snippet` is plain text: with `q` the matching passage of the body, otherwise its beginning. All text is plain text and must be rendered as such.
+
+**Query syntax:** words are matched in the subject, the sender and recipient names and addresses, the body text (HTML converted to text when there is no plain part) and the attachment file names. Several words must all match (AND). `"quoted words"` match as a phrase (an unclosed quote runs to the end). A word ending in `*` matches as a prefix (`rechn*` finds `Rechnung`). Matching is case-insensitive and ignores diacritics (`muller` finds `Müller` and the other way round); `ß` is not `ss` and `ä` is not `ae`. Operators such as `AND`, `OR`, `NOT`, `NEAR`, parentheses, `^`, `:` and `-` are searched as plain text. At most 32 terms are used; a query without letters or digits lists everything. Attachment contents are not searched.

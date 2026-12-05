@@ -1,7 +1,6 @@
 {
   "app": {
-    "title": "Postfach",
-    "tagline": "Your personal email archive"
+    "title": "Postfach"
   },
   "nav": {
     "main": "Main navigation",
@@ -46,7 +45,12 @@
     "save": "Save",
     "delete": "Delete",
     "confirm": "Are you sure?",
-    "actions": "Actions"
+    "actions": "Actions",
+    "pagination": {
+      "previousPage": "Previous page",
+      "nextPage": "Next page",
+      "page": "Page {{page}}"
+    }
   },
   "errors": {
     "invalid_input": "Please check your input: {{detail}}",
@@ -189,5 +193,40 @@
       "interrupted": "Backup of {{name}} was interrupted; the next run continues.",
       "running": "Backup of {{name}} is running."
     }
+  },
+  "search": {
+    "label": "Search the archive",
+    "placeholder": "Search mail: words, \"phrases\", prefix*",
+    "total_one": "{{count}} message",
+    "total_other": "{{count}} messages",
+    "noResults": "No messages match.",
+    "noAccounts": "No mailbox yet. Add one and back it up to fill the archive.",
+    "addAccount": "Add a mailbox",
+    "pages": "Result pages",
+    "hasAttachments": "Has attachments",
+    "sort": {
+      "label": "Sort",
+      "relevance": "Best match",
+      "date": "Newest first"
+    },
+    "filters": {
+      "title": "Filters",
+      "titleActive": "Filters (active)",
+      "account": "Mailbox",
+      "allAccounts": "All mailboxes",
+      "importAccount": "{{name}} (import)",
+      "folder": "Folder",
+      "allFolders": "All folders",
+      "folderCount": "{{folder}} ({{count}})",
+      "dateFrom": "From date",
+      "dateTo": "To date",
+      "attachments": "With attachments",
+      "clear": "Clear filters"
+    }
+  },
+  "message": {
+    "back": "Back to the search",
+    "unknownSender": "(no sender)",
+    "noSubject": "(no subject)"
   }
 }

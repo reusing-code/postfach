@@ -1,5 +1,6 @@
 import { createElement, lazy } from "react"
 import { createRoute, createRouter } from "@tanstack/react-router"
+import { parseSearch } from "@/lib/search-params"
 import { rootRoute } from "./__root"
 import { indexRoute } from "./index"
 import { loginRoute } from "./login"
@@ -31,7 +32,20 @@ export const accountRunsRoute = createRoute({
   },
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, loginRoute, accountsRoute, accountRunsRoute, settingsRoute])
+const MessagePage = lazy(() => import("./message").then((module) => ({ default: module.MessagePage })))
+
+export const messageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/messages/$messageId",
+  validateSearch: parseSearch,
+  component: function MessageRoute() {
+    const { messageId } = messageRoute.useParams()
+    const search = messageRoute.useSearch()
+    return createElement(MessagePage, { messageId: Number(messageId), search })
+  },
+})
+
+const routeTree = rootRoute.addChildren([indexRoute, loginRoute, accountsRoute, accountRunsRoute, messageRoute, settingsRoute])
 
 export const router = createRouter({ routeTree })
 

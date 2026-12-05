@@ -18,3 +18,10 @@ export const runKeys = {
   byAccount: (accountId: string) => ["runs", "account", accountId] as const,
   detail: (runId: string) => ["runs", "detail", runId] as const,
 }
+
+export const messageKeys = {
+  all: ["messages"] as const,
+  search: (state: object) => ["messages", "search", state] as const,
+  detail: (id: number, remote: boolean) => ["messages", "detail", id, remote] as const,
+  folders: () => ["messages", "folders"] as const,
+}
