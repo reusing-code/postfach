@@ -12,9 +12,9 @@ Releases are created on Forgejo, either in the UI or by pushing a `v*` tag (CI t
   - `GH_RELEASE_TOKEN`: fine-grained GitHub token for `reusing-code/postfach` with *Contents: Read and write*; creates the GitHub release.
 - **Push mirror** (`tobi/Postfach` → Settings → Repository → Mirror settings): pushes branches and tags to `https://github.com/reusing-code/postfach.git`.
 - **ghcr.io visibility:** the package starts private on its first push; make `postfach` public in its package settings on GitHub.
-- **Cleanup:** every push to `main` adds a `sha-*` tag on Forgejo. A package cleanup rule set in the Forgejo UI (user settings → Packages → Cleanup rules → Add cleanup rule) keeps that bounded while keeping release tags, `main` and `latest`:
+- **Cleanup:** every push to `main` adds a `sha-*` tag on Forgejo. A package cleanup rule keeps that bounded while keeping release tags, `main` and `latest`. Forgejo allows only one rule per package type and owner, so Postfach shares the container rule with Kontor (user settings → Packages → Cleanup rules → edit the Container rule):
   - Type: Container, "Apply pattern to full package name" checked
   - Keep the most recent: 10 versions per package
-  - Remove versions matching: `^postfach/sha-`
+  - Remove versions matching: `^(?:kontor|postfach)/sha-`
 
-  The remove pattern limits the rule to the `sha-*` tags of `postfach` (not `postfach-ci`); the preview in the rule editor shows what would be deleted.
+  The remove pattern limits the rule to the `sha-*` tags of `kontor` and `postfach` (not the `-ci` images); the count applies to each package separately. The preview in the rule editor shows what would be deleted.
