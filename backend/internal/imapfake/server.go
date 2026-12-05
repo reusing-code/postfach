@@ -65,6 +65,7 @@ type message struct {
 	raw          []byte
 	gen          func(io.Writer) error
 	size         int64
+	reportedSize int64
 	internalDate time.Time
 	flags        map[imap.Flag]bool
 }
@@ -97,6 +98,8 @@ type Server struct {
 	bodyFetches int
 	dropAfter   int
 	refused     map[string]map[imap.UID]bool
+	omitUID     map[string]map[imap.UID]bool
+	expunge     map[string]map[imap.UID]bool
 }
 
 // New starts a fake server on 127.0.0.1 and stops it when the test ends.
@@ -210,6 +213,18 @@ func (s *Server) add(folderName string, m *message) uint32 {
 	return uint32(m.uid)
 }
 
+// SetReportedSize makes RFC822.SIZE report size instead of the real size,
+// like a server whose size information is wrong.
+func (s *Server) SetReportedSize(folderName string, uid uint32, size int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.mustFolder(folderName).messages {
+		if m.uid == imap.UID(uid) {
+			m.reportedSize = size
+		}
+	}
+}
+
 // Remove deletes a message, as if it was deleted or moved on the server.
 func (s *Server) Remove(folderName string, uid uint32) {
 	s.mu.Lock()
@@ -265,6 +280,48 @@ func (s *Server) RefuseUID(folderName string, uid uint32) {
 		s.refused[folderName] = map[imap.UID]bool{}
 	}
 	s.refused[folderName][imap.UID(uid)] = true
+}
+
+// OmitUID makes body FETCH responses of the message leave out the UID
+// item, as a broken server might.
+func (s *Server) OmitUID(folderName string, uid uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.omitUID == nil {
+		s.omitUID = map[string]map[imap.UID]bool{}
+	}
+	if s.omitUID[folderName] == nil {
+		s.omitUID[folderName] = map[imap.UID]bool{}
+	}
+	s.omitUID[folderName][imap.UID(uid)] = true
+}
+
+// OmitUIDOff undoes OmitUID.
+func (s *Server) OmitUIDOff(folderName string, uid uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.omitUID[folderName], imap.UID(uid))
+}
+
+// RemoveOnBodyFetch removes the message when the next body FETCH starts,
+// as if it was expunged between the client's metadata and body requests.
+func (s *Server) RemoveOnBodyFetch(folderName string, uid uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.expunge == nil {
+		s.expunge = map[string]map[imap.UID]bool{}
+	}
+	if s.expunge[folderName] == nil {
+		s.expunge[folderName] = map[imap.UID]bool{}
+	}
+	s.expunge[folderName][imap.UID(uid)] = true
+}
+
+// AllowUID undoes RefuseUID.
+func (s *Server) AllowUID(folderName string, uid uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.refused[folderName], imap.UID(uid))
 }
 
 // Commands returns the client commands in order, e.g. "LOGIN", "LIST",

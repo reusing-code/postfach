@@ -1,4 +1,4 @@
-import { lazy } from "react"
+import { createElement, lazy } from "react"
 import { createRoute, createRouter } from "@tanstack/react-router"
 import { rootRoute } from "./__root"
 import { indexRoute } from "./index"
@@ -20,7 +20,18 @@ export const accountsRoute = createRoute({
   component: AccountsPage,
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, loginRoute, accountsRoute, settingsRoute])
+const AccountRunsPage = lazy(() => import("./account-runs").then((module) => ({ default: module.AccountRunsPage })))
+
+export const accountRunsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts/$accountId/runs",
+  component: function AccountRunsRoute() {
+    const { accountId } = accountRunsRoute.useParams()
+    return createElement(AccountRunsPage, { accountId })
+  },
+})
+
+const routeTree = rootRoute.addChildren([indexRoute, loginRoute, accountsRoute, accountRunsRoute, settingsRoute])
 
 export const router = createRouter({ routeTree })
 

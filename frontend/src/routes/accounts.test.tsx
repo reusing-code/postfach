@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { screen, waitFor, within } from "@testing-library/react"
 import { AccountsPage } from "@/routes/accounts"
-import { mockApi } from "@/test/api-mock"
-import { renderWithProviders } from "@/test/render"
+import { apiError, mockApi } from "@/test/api-mock"
+import { errorToasts } from "@/test/toasts"
+import { renderWithRouter } from "@/test/render"
 import type { Account } from "@/types/account"
 
 const imapAccount: Account = {
@@ -18,6 +19,7 @@ const imapAccount: Account = {
   folders: [{ name: "archive", includeSubfolders: true }, { name: "sent", includeSubfolders: false }],
   createdAt: "",
   updatedAt: "",
+  lastRun: null,
 }
 
 const importAccount: Account = {
@@ -36,13 +38,13 @@ const importAccount: Account = {
 describe("AccountsPage", () => {
   it("shows an empty state", async () => {
     mockApi({ "GET /accounts": { items: [] } })
-    renderWithProviders(<AccountsPage />)
+    renderWithRouter(<AccountsPage />)
     expect(await screen.findByText("No mailbox yet. Add one to start backing up.")).toBeInTheDocument()
   })
 
   it("lists accounts with an import badge", async () => {
     mockApi({ "GET /accounts": { items: [imapAccount, importAccount] } })
-    renderWithProviders(<AccountsPage />)
+    renderWithRouter(<AccountsPage />)
     expect((await screen.findAllByText("Private")).length).toBeGreaterThan(0)
     expect(screen.getAllByText("Import").length).toBeGreaterThan(0)
     expect(screen.getAllByText("2 folders").length).toBeGreaterThan(0)
@@ -50,7 +52,7 @@ describe("AccountsPage", () => {
 
   it("asks before deleting", async () => {
     const api = mockApi({ "GET /accounts": { items: [imapAccount] }, "DELETE /accounts/acc-1": undefined })
-    const { user } = renderWithProviders(<AccountsPage />)
+    const { user } = renderWithRouter(<AccountsPage />)
 
     await user.click((await screen.findAllByRole("button", { name: "Delete Private" }))[0])
     const dialog = await screen.findByRole("alertdialog")
@@ -62,7 +64,7 @@ describe("AccountsPage", () => {
 
   it("disables an account without sending a password", async () => {
     const api = mockApi({ "GET /accounts": { items: [imapAccount] }, "PUT /accounts/acc-1": { ...imapAccount, enabled: false } })
-    const { user } = renderWithProviders(<AccountsPage />)
+    const { user } = renderWithRouter(<AccountsPage />)
 
     await user.click((await screen.findAllByRole("switch", { name: "Back up Private" }))[0])
 
@@ -81,9 +83,69 @@ describe("AccountsPage", () => {
 
   it("toggles an import account with name and enabled only", async () => {
     const api = mockApi({ "GET /accounts": { items: [importAccount] }, "PUT /accounts/acc-2": { ...importAccount, enabled: false } })
-    const { user } = renderWithProviders(<AccountsPage />)
+    const { user } = renderWithRouter(<AccountsPage />)
     await user.click((await screen.findAllByRole("switch", { name: "Back up Mailstore" }))[0])
     await waitFor(() => expect(api.callsTo("PUT", "/accounts/acc-2")).toHaveLength(1))
     expect(api.callsTo("PUT", "/accounts/acc-2")[0].body).toEqual({ name: "Mailstore", enabled: false })
+  })
+
+  it("backs up an account and disables the button for disabled, busy and import accounts", async () => {
+    const disabled = { ...imapAccount, id: "acc-3", name: "Off", enabled: false }
+    const busy = { ...imapAccount, id: "acc-4", name: "Busy", backup: { state: "queued" as const } }
+    const api = mockApi({
+      "GET /accounts": { items: [imapAccount, disabled, busy, importAccount] },
+      "POST /accounts/acc-1/backup": { runId: "run-1" },
+    })
+    const { user } = renderWithRouter(<AccountsPage />)
+
+    const start = (await screen.findAllByRole("button", { name: "Back up Private now" }))[0]
+    expect(start).toBeEnabled()
+    expect(screen.getAllByRole("button", { name: "Back up Off now" })[0]).toBeDisabled()
+    expect(screen.getAllByRole("button", { name: "Back up Busy now" })[0]).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Back up Mailstore now" })).not.toBeInTheDocument()
+    expect(screen.getAllByText("Queued").length).toBeGreaterThan(0)
+
+    await user.click(start)
+    await waitFor(() => expect(api.callsTo("POST", "/accounts/acc-1/backup")).toHaveLength(1))
+  })
+
+  it("translates a refused start", async () => {
+    mockApi({
+      "GET /accounts": { items: [imapAccount] },
+      "POST /accounts/acc-1/backup": apiError(409, "a backup of this mailbox is running", "backup_running"),
+    })
+    const { user } = renderWithRouter(<AccountsPage />)
+    await user.click((await screen.findAllByRole("button", { name: "Back up Private now" }))[0])
+    await waitFor(() => expect(errorToasts()).toEqual(["A backup of this mailbox is running."]))
+  })
+
+  it("backs up all and shows progress of a running backup", async () => {
+    const running = { ...imapAccount, backup: { state: "running" as const, runId: "run-9" } }
+    const api = mockApi({
+      "GET /accounts": { items: [running, { ...imapAccount, id: "acc-5", name: "Work" }] },
+      "GET /runs/run-9": {
+        id: "run-9", accountId: "acc-1", trigger: "manual", state: "running", errorCode: "", currentFolder: "archive/2025",
+        startedAt: "2026-01-01T10:00:00Z", finishedAt: null, seen: 40, fetched: 12, stored: 11, duplicates: 1, skipped: 0, failed: 0, bytes: 4096,
+      },
+      "POST /backup": { queued: ["acc-5"] },
+    })
+    const { user } = renderWithRouter(<AccountsPage />)
+
+    expect((await screen.findAllByText("Backing up archive/2025")).length).toBeGreaterThan(0)
+    await user.click(screen.getByRole("button", { name: "Back up all" }))
+    await waitFor(() => expect(api.callsTo("POST", "/backup")).toHaveLength(1))
+  })
+
+  it("shows the last run and links to the history", async () => {
+    const lastRun = {
+      id: "run-1", accountId: "acc-1", trigger: "manual" as const, state: "failed" as const, errorCode: "auth_failed", currentFolder: "",
+      startedAt: "2026-01-01T10:00:00Z", finishedAt: "2026-01-01T10:01:00Z", seen: 0, fetched: 0, stored: 0, duplicates: 0, skipped: 0, failed: 0, bytes: 0,
+    }
+    mockApi({ "GET /accounts": { items: [{ ...imapAccount, backup: { state: "idle" }, lastRun }] } })
+    renderWithRouter(<AccountsPage />)
+    expect((await screen.findAllByText("Failed")).length).toBeGreaterThan(0)
+    expect(screen.getAllByText("The server refused the username or password.").length).toBeGreaterThan(0)
+    const link = screen.getAllByRole("link", { name: "History of Private" })[0]
+    expect(link).toHaveAttribute("href", "/accounts/acc-1/runs")
   })
 })

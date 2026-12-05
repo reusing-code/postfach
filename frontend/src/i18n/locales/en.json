@@ -57,7 +57,7 @@
     "rate_limited": "Too many attempts. Please try again later.",
     "wrong_password": "The current password is wrong.",
     "body_too_large": "The request is too large.",
-    "internal_error": "Something went wrong on the server.",
+    "internal_error": "An error on the Postfach server (see its log).",
     "auth_failed": "The server refused the username or password.",
     "connect_failed": "The server could not be reached. Check host and port.",
     "tls_failed": "The secure connection failed. Check the security setting; the server's certificate must be valid.",
@@ -66,7 +66,16 @@
     "not_imap": "This is an imported archive without a mailbox connection.",
     "credentials_unreadable": "The stored password cannot be decrypted. Enter it again.",
     "not_found": "Not found.",
-    "password_required": "The stored password is only used for the stored server, port, security and username. Enter the password."
+    "folder_missing": "The folder does not exist (any more).",
+    "too_large": "larger than MAX_MESSAGE_SIZE",
+    "fetch_refused": "the server refused or failed to deliver it",
+    "given_up": "refused three times, given up",
+    "interrupted": "Interrupted (server stopped).",
+    "backup_running": "A backup of this mailbox is running.",
+    "account_disabled": "The mailbox is disabled.",
+    "shutting_down": "The server is shutting down.",
+    "password_required": "The stored password is only used for the stored server, port, security and username. Enter the password.",
+    "no_folders": "No folder is selected for this mailbox."
   },
   "accounts": {
     "create": "Add mailbox",
@@ -128,6 +137,57 @@
       "usernameRequired": "Enter the username.",
       "passwordRequired": "Enter the password.",
       "passwordRequiredForChange": "The server, port, security or username changed: enter the password again."
+    }
+  },
+  "runs": {
+    "backup": "Backup",
+    "backupNow": "Back up now",
+    "backupNamed": "Back up {{name}} now",
+    "backupAll": "Back up all",
+    "never": "Not backed up yet.",
+    "none": "No backups yet.",
+    "details": "Folders and issues",
+    "issues": "Issues",
+    "issue": "{{folder}}, UID {{uid}}: {{code}}",
+    "historyOf": "History of {{name}}",
+    "historyTitle": "Backups of {{name}}",
+    "currentFolder": "Backing up {{folder}}",
+    "connecting": "Connecting …",
+    "state": {
+      "running": "Running",
+      "queued": "Queued",
+      "idle": "Idle",
+      "succeeded": "Succeeded",
+      "partial": "Partly done",
+      "failed": "Failed",
+      "interrupted": "Interrupted"
+    },
+    "trigger": {
+      "manual": "started by hand",
+      "all": "\"Back up all\"",
+      "schedule": "scheduled"
+    },
+    "folderState": {
+      "running": "running",
+      "done": "done",
+      "failed": "failed",
+      "missing": "missing",
+      "skipped_unchanged": "unchanged"
+    },
+    "counters": {
+      "seen": "new",
+      "stored": "stored",
+      "duplicates": "duplicates",
+      "skipped": "skipped",
+      "failed": "failed",
+      "bytes": "downloaded"
+    },
+    "finished": {
+      "succeeded": "Backup of {{name}} done: {{stored}} new, {{duplicates}} duplicates.",
+      "partial": "Backup of {{name}} partly done: {{stored}} new, {{failed}} failed. See the history for details.",
+      "failed": "Backup of {{name}} failed.",
+      "interrupted": "Backup of {{name}} was interrupted; the next run continues.",
+      "running": "Backup of {{name}} is running."
     }
   }
 }

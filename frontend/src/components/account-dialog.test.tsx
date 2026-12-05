@@ -19,6 +19,7 @@ const account: Account = {
   folders: [{ name: "archive", includeSubfolders: true }],
   createdAt: "",
   updatedAt: "",
+  lastRun: null,
 }
 
 function renderDialog(props: { account?: Account | null; onSubmit?: (input: unknown) => Promise<unknown> } = {}) {

@@ -27,6 +27,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Port != 8080 || cfg.DataDir != "./data" || cfg.LogFormat != "text" || cfg.LogLevel != "info" || cfg.Environment != "development" {
 		t.Errorf("defaults = %+v", cfg)
 	}
+	if cfg.MaxMessageSize != 100<<20 || cfg.BackupInterval != 0 {
+		t.Errorf("backup defaults = %d %v", cfg.MaxMessageSize, cfg.BackupInterval)
+	}
 	if cfg.AuthRateLimit != 10 || cfg.AuthRateWindow != time.Minute || cfg.TrustProxy || cfg.Registration != RegistrationFirstUser {
 		t.Errorf("auth defaults = %+v", cfg)
 	}
@@ -60,6 +63,11 @@ func TestLoadValidation(t *testing.T) {
 		{"zero rate window", "AUTH_RATE_WINDOW", "0s", "AUTH_RATE_WINDOW"},
 		{"bad rate window", "AUTH_RATE_WINDOW", "soon", "AUTH_RATE_WINDOW"},
 		{"bad trust proxy", "TRUST_PROXY", "perhaps", "TRUST_PROXY"},
+		{"message size too small", "MAX_MESSAGE_SIZE", "1000", "MAX_MESSAGE_SIZE"},
+		{"message size too big", "MAX_MESSAGE_SIZE", "2147483648", "MAX_MESSAGE_SIZE"},
+		{"message size not a number", "MAX_MESSAGE_SIZE", "big", "MAX_MESSAGE_SIZE"},
+		{"interval too short", "BACKUP_INTERVAL", "1m", "BACKUP_INTERVAL"},
+		{"interval not a duration", "BACKUP_INTERVAL", "daily", "BACKUP_INTERVAL"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -152,5 +160,15 @@ func TestLoadRegistration(t *testing.T) {
 				t.Fatalf("Registration = %v, err = %v, want %v", cfg.Registration, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadBackupSettings(t *testing.T) {
+	setRequired(t)
+	t.Setenv("BACKUP_INTERVAL", "6h")
+	t.Setenv("MAX_MESSAGE_SIZE", "1048576")
+	cfg, err := Load()
+	if err != nil || cfg.BackupInterval != 6*time.Hour || cfg.MaxMessageSize != 1<<20 {
+		t.Fatalf("cfg = %v %d, %v", cfg.BackupInterval, cfg.MaxMessageSize, err)
 	}
 }

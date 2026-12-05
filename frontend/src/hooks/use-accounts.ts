@@ -10,12 +10,20 @@ import {
 } from "@/lib/accounts-repository"
 import { errorMessage } from "@/lib/error-codes"
 import { accountKeys } from "@/lib/query-keys"
+import { RUN_POLL_MS } from "@/hooks/use-runs"
 import type { AccountInput, ConnectionInput, ImportAccountInput } from "@/types/account"
 
 const translatedErrors = { errorMessage }
 
+// The list is polled while any account is queued or running, so progress
+// and the end of a run show up without a reload.
 export function useAccounts() {
-  return useQuery({ queryKey: accountKeys.list(), queryFn: listAccounts })
+  return useQuery({
+    queryKey: accountKeys.list(),
+    queryFn: listAccounts,
+    refetchInterval: (query) =>
+      query.state.data?.some((a) => (a.backup?.state ?? "idle") !== "idle") ? RUN_POLL_MS : false,
+  })
 }
 
 export function useAccount(id: string) {

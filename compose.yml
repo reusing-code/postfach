@@ -17,6 +17,10 @@ services:
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env or environment}
       # Encrypts the stored mailbox passwords; keep it with your backups.
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env or environment}
+      # Back up all mailboxes at this interval (off by default; at least 5m):
+      # - BACKUP_INTERVAL=24h
+      # Largest message stored (default 100 MiB); larger ones are skipped:
+      # - MAX_MESSAGE_SIZE=104857600
 
 volumes:
   app-data:

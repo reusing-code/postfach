@@ -58,6 +58,8 @@ Rules and errors:
 }
 ```
 
+`backup` is `{state: "idle" | "queued" | "running", runId?}` (what the mailbox is doing now; `queued` is a mailbox waiting in "back up all") and `lastRun` is the newest `Run` (without folders and issues) or `null`. Both are filled in by `GET /accounts` and `GET /accounts/{id}`.
+
 `kind` is `imap`, or `import` for archives created by the `import-eml` command (no connection fields: `host` and `username` are empty, `port` is 0, `security` is `""`). The password is never returned; `hasPassword` says whether one is stored. Folder names are UTF-8 (IMAP modified UTF-7 is handled on the wire).
 
 Create/update body (IMAP accounts): `{name, enabled?, host, port?, security?, username, password?, folders?}`.
@@ -71,7 +73,7 @@ Create/update body (IMAP accounts): `{name, enabled?, host, port?, security?, us
 - Violations: `400 invalid_input` with a message naming the rule.
 - An import account takes only `{name, enabled?}`; any other field is `409 not_imap`.
 - Another user's account, or an unknown ID, is `404 not_found`.
-- `DELETE` removes the account, its stored password and every location of its messages. Messages that no other account (IMAP or import) of the user still holds are deleted with their index rows and files; a file stays while any other message row (of any user) has the same content. Nothing else ever deletes archived mail.
+- `DELETE` of a mailbox whose backup is queued or running is `409 backup_running`. Otherwise it removes the account, its stored password and every location of its messages. Messages that no other account (IMAP or import) of the user still holds are deleted with their index rows and files; a file stays while any other message row (of any user) has the same content. Nothing else ever deletes archived mail.
 
 Connection body of `/accounts/test` and `/accounts/folders`: `{accountId?, host, port?, security?, username, password?}`. With `accountId` and no `password`, the stored password of that account is used, but only when `host`, `port`, `security` and `username` equal the stored ones; otherwise the answer is `400 password_required` and no connection is made (`404` for another user's account, `409 not_imap` for an import account). Without `accountId`, `password` is required. Each call has a 30 s overall timeout. TLS certificates are always verified.
 
@@ -87,3 +89,36 @@ Connection errors are `422 {"error", "code"}` with a fixed message; the server's
 | `credentials_unreadable` | The stored password cannot be decrypted with the current `ENCRYPTION_KEY` |
 
 `Folder`: `{name, delimiter, specialUse, selectable, messages?}`. `delimiter` is the server's hierarchy delimiter (`/` or `.`, `""` for a flat folder); `specialUse` holds `all`, `archive`, `drafts`, `flagged`, `junk`, `sent`, `trash` or `important`; `selectable` is false for `\Noselect` folders (containers); `messages` is present when the server supports `LIST-STATUS`.
+
+## Backups
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/accounts/{id}/backup` | Start a backup of one mailbox in the background → `202 {runId}` |
+| POST | `/backup` | Back up all enabled IMAP mailboxes of the user, one after the other → `202 {queued: [accountId]}` (mailboxes already queued or running are left out) |
+| GET | `/accounts/{id}/runs` | `{items: [Run]}`, the newest 50 runs first (without folders and issues); an import account has none |
+| GET | `/runs/{runId}` | `Run` with `folders` and `issues` |
+
+Start errors: `404 not_found` (unknown or another user's mailbox), `409 backup_running` (a run of this mailbox is queued or running), `409 account_disabled`, `409 not_imap` (import account), `503 shutting_down`.
+
+`Run`:
+
+```json
+{
+  "id": "uuid", "accountId": "uuid", "trigger": "manual", "state": "partial", "errorCode": "folder_missing",
+  "currentFolder": "", "startedAt": "2026-12-05T10:00:00Z", "finishedAt": "2026-12-05T10:03:12Z",
+  "seen": 120, "fetched": 118, "stored": 100, "duplicates": 18, "skipped": 1, "failed": 1, "bytes": 52428800,
+  "folders": [{"folder": "archive/2025", "state": "done", "errorCode": "", "seen": 120, "fetched": 118, "stored": 100, "duplicates": 18, "skipped": 1, "failed": 1},
+              {"folder": "old", "state": "missing", "errorCode": "folder_missing", "seen": 0, "fetched": 0, "stored": 0, "duplicates": 0, "skipped": 0, "failed": 0}],
+  "issues": [{"folder": "archive/2025", "uid": 4711, "code": "too_large"}]
+}
+```
+
+- `trigger`: `manual`, `all` ("back up all") or `schedule` (`BACKUP_INTERVAL`).
+- `state`: `running`; `succeeded` (every folder done, nothing failed; skipped `too_large` messages do not count as problems); `partial` (at least one folder done, but a folder failed or is missing, or a message failed); `failed` (no folder could be backed up, or the login failed; `errorCode` says why); `interrupted` (the server stopped during the run; the next run continues where it stopped).
+- `errorCode`: the first problem of the run: a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `timeout`, `protocol_error`), `folder_missing`, `no_folders` (no folder is selected; the run fails without connecting), `credentials_unreadable`, or `internal_error` (database or disk on the Postfach side).
+- Counters: `seen` new messages (UIDs above the folder's watermark, plus retries), `fetched` bodies downloaded, `stored` new in the archive, `duplicates` downloaded but already archived (same bytes, e.g. moved between folders), `skipped` larger than `MAX_MESSAGE_SIZE`, `failed` refused by the server, `bytes` downloaded.
+- Folder `state`: `running`, `done`, `skipped_unchanged` (nothing new since the last run), `failed` (with a connection code, or `interrupted`), `missing` (`folder_missing`: the selected folder does not exist).
+- `issues` (at most 200 per run): `too_large` (skipped), `fetch_refused` (the server refused to deliver the message or left it out of its answer although it still exists; it is tried again by the next two runs), `given_up` (refused on the third try; not tried again).
+- `currentFolder` is set while a run is running. Poll `GET /runs/{runId}` (the UI polls every 2 s) for progress.
+- The history keeps the newest 100 runs per mailbox. Only run records are pruned, never mail.

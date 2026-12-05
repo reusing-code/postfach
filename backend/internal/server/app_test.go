@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"io"
@@ -24,8 +25,9 @@ var testEncryptionKey = []byte("0123456789abcdef0123456789abcdef")
 
 type testApp struct {
 	*app
-	cfg config.Config
-	db  *sql.DB
+	cfg    config.Config
+	db     *sql.DB
+	cancel context.CancelFunc
 }
 
 type appOptions struct {
@@ -60,6 +62,7 @@ func newTestApp(t *testing.T, opts ...testOption) *testApp {
 		AuthRateLimit:      0,
 		AuthRateWindow:     time.Minute,
 		EncryptionKeyBytes: testEncryptionKey,
+		MaxMessageSize:     config.MinMaxMessageSize * 100,
 	}
 	ao := appOptions{logger: slog.New(slog.DiscardHandler)}
 	for _, o := range opts {
@@ -74,7 +77,15 @@ func newTestApp(t *testing.T, opts ...testOption) *testApp {
 	if err != nil {
 		t.Fatalf("buildApp: %v", err)
 	}
-	return &testApp{app: a, cfg: cfg, db: sqlDB}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.start(ctx)
+	t.Cleanup(func() {
+		cancel()
+		if !waitTimeout(a.background, 10*time.Second) {
+			t.Error("background work did not stop")
+		}
+	})
+	return &testApp{app: a, cfg: cfg, db: sqlDB, cancel: cancel}
 }
 
 // request runs one request through the full handler chain.

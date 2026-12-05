@@ -17,10 +17,24 @@ All settings are environment variables, validated at startup. An invalid value s
 | `STATIC_DIR` | unset (`/app/static` in the image) | Directory of the built frontend; unset serves the API only |
 | `JWT_SECRET` | required | Secret for signing login tokens, at least 32 bytes. Generate with `openssl rand -hex 32`. Changing it signs everyone out |
 | `ENCRYPTION_KEY` | required | Key for the stored mailbox passwords (AES-256-GCM): 32 bytes, or base64 of 32 bytes. Generate with `openssl rand -base64 32` |
+| `MAX_MESSAGE_SIZE` | `104857600` (100 MiB) | Largest message a backup or import stores, in bytes (1 MiB to 1 GiB); larger ones are skipped and reported |
+| `BACKUP_INTERVAL` | `0` (off) | Run "back up all" for every user at this interval (Go duration, `0` or at least `5m`, e.g. `24h`); mailboxes still running are skipped |
 | `REGISTRATION_ENABLED` | unset | Unset: sign-up is open until the first user exists. `true`: always open. `false`: always closed |
 | `AUTH_RATE_LIMIT` | `10` | Login and sign-up requests per client IP and window; `0` disables the limit |
 | `AUTH_RATE_WINDOW` | `1m` | Window of the rate limit (Go duration, positive) |
 | `TRUST_PROXY` | `false` | Take the client IP from `X-Real-IP` / `X-Forwarded-For`. Only enable behind a reverse proxy that sets these headers |
+
+## Backups
+
+A backup copies every new message of the selected folders into the archive:
+
+- **Read-only:** Postfach opens folders with `EXAMINE` and downloads with `BODY.PEEK[]`, so it never changes the mailbox, not even the read flag. It never moves, copies, deletes or flags anything.
+- **Incremental:** per folder it remembers the `UIDVALIDITY` and the highest message UID it has finished, and next time asks only for newer UIDs. A folder without new mail is not even searched. When the server changes a folder's `UIDVALIDITY` (e.g. after a server migration), the folder is read again from the start; messages already in the archive are recognised by content and not stored twice.
+- **Deduplicated:** a message is stored once however many folders, runs or mailboxes it appears in (Gmail labels included). Each place it was seen is recorded.
+- **Resumable:** each message is committed on its own, and the folder's position only advances after the commit. A dropped connection or a stopped server loses at most the message in transfer; the next run continues there. Runs that were running when the server stopped are shown as `interrupted`.
+- **Problems:** a message larger than `MAX_MESSAGE_SIZE` is skipped and listed in the run. A message the server refuses to deliver is tried again by the next two runs and then given up. A missing folder is reported; the other folders still run. Logs contain IDs, counts and error codes only.
+- **Retention:** mail deleted or moved on the server stays in Postfach. Only deleting a mailbox in Postfach removes mail (and only messages no other mailbox holds).
+- Backups start by hand ("Back up now" per mailbox, "Back up all") or every `BACKUP_INTERVAL`. One mailbox never has two runs at once. On shutdown, running backups stop at a message boundary (the server waits up to 15 s).
 
 ## Data directory
 
@@ -57,7 +71,7 @@ What it does:
 
 - `GET /healthz` — the process is up.
 - `GET /readyz` — the database answers and the data directory is writable.
-- `GET /metrics` — Prometheus metrics: HTTP requests (`http_requests_total`, `http_request_duration_seconds`, `http_active_requests`, labelled by method, route pattern and status), Go and process metrics, and `postfach_archive_messages` (stored messages of all users).
+- `GET /metrics` — Prometheus metrics: HTTP requests (`http_requests_total`, `http_request_duration_seconds`, `http_active_requests`, labelled by method, route pattern and status), Go and process metrics, `postfach_archive_messages` (stored messages of all users), `postfach_backup_runs_total{outcome="succeeded|partial|failed|interrupted"}`, `postfach_backup_messages_total{result="stored|duplicate|skipped|failed"}`, `postfach_backup_bytes_total` and `postfach_backup_run_duration_seconds`. No label contains a mailbox name, host or address.
 
 ## Secrets
 

@@ -157,6 +157,15 @@ func (s *Store) Update(ctx context.Context, userID, id string, in Input) (Accoun
 		if err != nil {
 			return err
 		}
+		// Another server or user is another mailbox: its UIDs mean nothing
+		// to the stored sync state (messages and their locations stay).
+		if !sameHost(cur.Host, in.Host) || cur.Port != in.Port || cur.Username != in.Username {
+			for _, table := range []string{"folder_state", "sync_failures"} {
+				if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE account_id = ?", id); err != nil {
+					return err
+				}
+			}
+		}
 		_, err = tx.ExecContext(ctx,
 			"UPDATE accounts SET name = ?, enabled = ?, host = ?, port = ?, security = ?, username = ?, password_enc = ?, folders_json = ?, updated_at = ? WHERE id = ?",
 			in.Name, enabled, in.Host, in.Port, in.Security, in.Username, enc, string(folders), now, id)

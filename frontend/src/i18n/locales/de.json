@@ -57,7 +57,7 @@
     "rate_limited": "Zu viele Versuche. Bitte versuche es später noch einmal.",
     "wrong_password": "Das aktuelle Passwort ist falsch.",
     "body_too_large": "Die Anfrage ist zu groß.",
-    "internal_error": "Auf dem Server ist etwas schiefgelaufen.",
+    "internal_error": "Ein Fehler auf dem Postfach-Server (siehe Log).",
     "auth_failed": "Der Server hat Benutzername oder Passwort abgelehnt.",
     "connect_failed": "Der Server ist nicht erreichbar. Prüfe Host und Port.",
     "tls_failed": "Die sichere Verbindung ist fehlgeschlagen. Prüfe die Sicherheitseinstellung; das Zertifikat des Servers muss gültig sein.",
@@ -66,7 +66,16 @@
     "not_imap": "Dies ist ein importiertes Archiv ohne Postfachverbindung.",
     "credentials_unreadable": "Das gespeicherte Passwort kann nicht entschlüsselt werden. Gib es erneut ein.",
     "not_found": "Nicht gefunden.",
-    "password_required": "Das gespeicherte Passwort wird nur für den gespeicherten Server, Port, Sicherheit und Benutzernamen verwendet. Gib das Passwort ein."
+    "folder_missing": "Der Ordner existiert nicht (mehr).",
+    "too_large": "größer als MAX_MESSAGE_SIZE",
+    "fetch_refused": "der Server hat die Auslieferung verweigert oder ausgelassen",
+    "given_up": "dreimal verweigert, aufgegeben",
+    "interrupted": "Unterbrochen (Server gestoppt).",
+    "backup_running": "Eine Sicherung dieses Postfachs läuft.",
+    "account_disabled": "Das Postfach ist deaktiviert.",
+    "shutting_down": "Der Server fährt herunter.",
+    "password_required": "Das gespeicherte Passwort wird nur für den gespeicherten Server, Port, Sicherheit und Benutzernamen verwendet. Gib das Passwort ein.",
+    "no_folders": "Für dieses Postfach ist kein Ordner ausgewählt."
   },
   "accounts": {
     "create": "Postfach hinzufügen",
@@ -128,6 +137,57 @@
       "usernameRequired": "Gib den Benutzernamen ein.",
       "passwordRequired": "Gib das Passwort ein.",
       "passwordRequiredForChange": "Server, Port, Sicherheit oder Benutzername wurden geändert: Gib das Passwort erneut ein."
+    }
+  },
+  "runs": {
+    "backup": "Sicherung",
+    "backupNow": "Jetzt sichern",
+    "backupNamed": "{{name}} jetzt sichern",
+    "backupAll": "Alle sichern",
+    "never": "Noch nicht gesichert.",
+    "none": "Noch keine Sicherungen.",
+    "details": "Ordner und Probleme",
+    "issues": "Probleme",
+    "issue": "{{folder}}, UID {{uid}}: {{code}}",
+    "historyOf": "Verlauf von {{name}}",
+    "historyTitle": "Sicherungen von {{name}}",
+    "currentFolder": "Sichere {{folder}}",
+    "connecting": "Verbinde …",
+    "state": {
+      "running": "Läuft",
+      "queued": "Wartet",
+      "idle": "Bereit",
+      "succeeded": "Erfolgreich",
+      "partial": "Teilweise",
+      "failed": "Fehlgeschlagen",
+      "interrupted": "Unterbrochen"
+    },
+    "trigger": {
+      "manual": "von Hand gestartet",
+      "all": "„Alle sichern“",
+      "schedule": "geplant"
+    },
+    "folderState": {
+      "running": "läuft",
+      "done": "fertig",
+      "failed": "fehlgeschlagen",
+      "missing": "fehlt",
+      "skipped_unchanged": "unverändert"
+    },
+    "counters": {
+      "seen": "neu",
+      "stored": "gespeichert",
+      "duplicates": "Duplikate",
+      "skipped": "übersprungen",
+      "failed": "fehlgeschlagen",
+      "bytes": "geladen"
+    },
+    "finished": {
+      "succeeded": "Sicherung von {{name}} fertig: {{stored}} neu, {{duplicates}} Duplikate.",
+      "partial": "Sicherung von {{name}} teilweise fertig: {{stored}} neu, {{failed}} fehlgeschlagen. Details im Verlauf.",
+      "failed": "Sicherung von {{name}} fehlgeschlagen.",
+      "interrupted": "Sicherung von {{name}} wurde unterbrochen; der nächste Lauf macht weiter.",
+      "running": "Sicherung von {{name}} läuft."
     }
   }
 }

@@ -16,18 +16,39 @@ import (
 // ConnectTimeout bounds a connection test or folder listing.
 const ConnectTimeout = 30 * time.Second
 
+// BackupInfo adds backup state to accounts and tells whether one is busy
+// (implemented by the backup package; accounts does not import it).
+type BackupInfo interface {
+	Busy(accountID string) bool
+	Decorate(ctx context.Context, userID string, accs []Account) error
+}
+
 type Handler struct {
 	store  *Store
 	dialer imapx.Dialer
 	logger *slog.Logger
+	backup BackupInfo
 }
 
 func NewHandler(store *Store, dialer imapx.Dialer, logger *slog.Logger) *Handler {
 	return &Handler{store: store, dialer: dialer, logger: logger}
 }
 
+// SetBackupInfo enables the backup decoration and the busy check on delete.
+func (h *Handler) SetBackupInfo(b BackupInfo) { h.backup = b }
+
+func (h *Handler) decorate(r *http.Request, accs []Account) error {
+	if h.backup == nil {
+		return nil
+	}
+	return h.backup.Decorate(r.Context(), middleware.GetUserID(r.Context()), accs)
+}
+
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	items, err := h.store.List(r.Context(), middleware.GetUserID(r.Context()))
+	if err == nil {
+		err = h.decorate(r, items)
+	}
 	if err != nil {
 		httputil.StoreError(h.logger, w, err)
 		return
@@ -41,6 +62,11 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := h.store.Get(r.Context(), middleware.GetUserID(r.Context()), id.String())
+	if err == nil {
+		one := []Account{a}
+		err = h.decorate(r, one)
+		a = one[0]
+	}
 	if err != nil {
 		httputil.StoreError(h.logger, w, err)
 		return
@@ -125,6 +151,14 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
 	if !ok {
+		return
+	}
+	if h.backup != nil && h.backup.Busy(id.String()) {
+		if _, err := h.store.Get(r.Context(), middleware.GetUserID(r.Context()), id.String()); err != nil {
+			httputil.StoreError(h.logger, w, err)
+			return
+		}
+		httputil.WriteError(h.logger, w, http.StatusConflict, "backup_running", "a backup of this mailbox is running")
 		return
 	}
 	if err := h.store.Delete(r.Context(), middleware.GetUserID(r.Context()), id.String()); err != nil {

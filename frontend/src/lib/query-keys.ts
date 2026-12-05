@@ -12,3 +12,9 @@ export const accountKeys = {
   list: () => ["accounts", "list"] as const,
   detail: (id: string) => ["accounts", "detail", id] as const,
 }
+
+export const runKeys = {
+  all: ["runs"] as const,
+  byAccount: (accountId: string) => ["runs", "account", accountId] as const,
+  detail: (runId: string) => ["runs", "detail", runId] as const,
+}

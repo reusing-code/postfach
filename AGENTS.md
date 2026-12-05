@@ -64,7 +64,8 @@ Binding rules: a message's identity is the SHA-256 of its raw bytes, stored once
 |-------|---------|
 | `/` | Home (placeholder until search lands) |
 | `/login` | Sign in; sign-up only while `GET /api/v1/auth/config` reports `registrationOpen` |
-| `/accounts` | Mailboxes: list (cards below `md`, table from `md`), add/edit dialog (connection, "Test connection", "Load folders" with the folder picker), enable/disable, delete with confirmation; import accounts carry an "Import" badge and edit only name and enabled |
+| `/accounts` | Mailboxes: list (cards below `md`, table from `md`), add/edit dialog (connection, "Test connection", "Load folders" with the folder picker), enable/disable, delete with confirmation; import accounts carry an "Import" badge and edit only name and enabled; per IMAP mailbox "Back up now", the progress of a running backup (current folder and counters, polled every 2 s) or the last run's result, and a link to the history; "Back up all"; a toast when a backup ends |
+| `/accounts/$accountId/runs` | Backup history of a mailbox: runs with state, times, trigger, counters and error code; "Folders and issues" loads the run's folders and issues |
 | `/settings` | Change password |
 
 All routes use `rootRoute` as parent with full paths (flat structure). Every route except `/login` redirects to `/login` without a session.

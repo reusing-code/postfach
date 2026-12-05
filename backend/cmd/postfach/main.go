@@ -125,7 +125,7 @@ func importEML(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	_, err = importer.Run(ctx, sqlDB, blobs, importer.Options{
-		UserEmail: *user, Label: *label, Dir: dirs[0], MaxSize: importer.DefaultMaxMessageSize, Out: stdout,
+		UserEmail: *user, Label: *label, Dir: dirs[0], MaxSize: cfg.MaxMessageSize, Out: stdout,
 	})
 	switch {
 	case errors.Is(err, importer.ErrUnknownUser):

@@ -33,8 +33,17 @@ type Account struct {
 	Folders     []imapx.Selection `json:"folders"`
 	CreatedAt   time.Time         `json:"createdAt"`
 	UpdatedAt   time.Time         `json:"updatedAt"`
+	// Set by the BackupInfo of the handler.
+	Backup  *BackupStatus `json:"backup,omitempty"`
+	LastRun any           `json:"lastRun"`
 
 	passwordEnc string
+}
+
+// BackupStatus is what the account is doing: idle, queued or running.
+type BackupStatus struct {
+	State string `json:"state"`
+	RunID string `json:"runId,omitempty"`
 }
 
 // Input is the body of create and update. A nil Password on update keeps the

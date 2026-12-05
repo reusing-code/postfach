@@ -12,9 +12,10 @@ import (
 )
 
 type session struct {
-	srv      *Server
-	conn     *imapserver.Conn
-	selected string
+	srv         *Server
+	conn        *imapserver.Conn
+	selected    string
+	pendingDrop bool
 }
 
 var _ imapserver.SessionMove = (*session)(nil)
@@ -249,6 +250,10 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 		s.srv.mu.Unlock()
 		return refuse()
 	}
+	if gone := s.srv.expunge[s.selected]; len(options.BodySection) > 0 && len(gone) > 0 {
+		f.messages = slices.DeleteFunc(f.messages, func(m *message) bool { return gone[m.uid] })
+		delete(s.srv.expunge, s.selected)
+	}
 	maxUID := uint32(f.uidNext) - 1
 	var items []fetchItem
 	for i, m := range f.messages {
@@ -284,12 +289,21 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 func (s *session) fetchOne(w *imapserver.FetchWriter, it fetchItem, options *imap.FetchOptions) error {
 	m := it.msg
 	rw := w.CreateMessage(it.seq)
-	rw.WriteUID(m.uid)
+	s.srv.mu.Lock()
+	omit := s.srv.omitUID[s.selected][m.uid] && len(options.BodySection) > 0
+	s.srv.mu.Unlock()
+	if !omit {
+		rw.WriteUID(m.uid)
+	}
 	if options.InternalDate {
 		rw.WriteInternalDate(m.internalDate)
 	}
 	if options.RFC822Size {
-		rw.WriteRFC822Size(m.size)
+		size := m.size
+		if m.reportedSize > 0 {
+			size = m.reportedSize
+		}
+		rw.WriteRFC822Size(size)
 	}
 	markSeen := false
 	for _, bs := range options.BodySection {
@@ -311,7 +325,23 @@ func (s *session) fetchOne(w *imapserver.FetchWriter, it fetchItem, options *ima
 	if err := rw.Close(); err != nil {
 		return err
 	}
+	if s.dropDue() {
+		s.conn.NetConn().Close()
+		return errors.New("imapfake: connection dropped")
+	}
 	return nil
+}
+
+// dropDue counts a served body and reports whether the connection must drop
+// now (after the whole response of the message was written).
+func (s *session) dropDue() bool {
+	s.srv.mu.Lock()
+	defer s.srv.mu.Unlock()
+	if !s.pendingDrop {
+		return false
+	}
+	s.pendingDrop = false
+	return true
 }
 
 func isFullBody(bs *imap.FetchItemBodySection) bool {
@@ -348,16 +378,11 @@ func (s *session) writeSection(rw *imapserver.FetchResponseWriter, m *message, b
 
 	s.srv.mu.Lock()
 	s.srv.bodyFetches++
-	drop := false
 	if s.srv.dropAfter > 0 {
 		s.srv.dropAfter--
-		drop = s.srv.dropAfter == 0
+		s.pendingDrop = s.srv.dropAfter == 0
 	}
 	s.srv.mu.Unlock()
-	if drop {
-		s.conn.NetConn().Close()
-		return errors.New("imapfake: connection dropped")
-	}
 	return nil
 }
 

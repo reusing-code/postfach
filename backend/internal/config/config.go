@@ -38,7 +38,20 @@ type Config struct {
 	// Take client IPs from X-Real-IP / X-Forwarded-For; only enable behind a
 	// reverse proxy that sets these headers, as clients can spoof them otherwise.
 	TrustProxy bool `env:"TRUST_PROXY" envDefault:"false"`
+
+	// Largest message a backup or import stores (checked by RFC822.SIZE and
+	// while streaming); larger ones are skipped as too_large.
+	MaxMessageSize int64 `env:"MAX_MESSAGE_SIZE" envDefault:"104857600"`
+	// "Back up all" for every user at this interval; 0 disables it.
+	BackupInterval time.Duration `env:"BACKUP_INTERVAL" envDefault:"0"`
 }
+
+const (
+	MinMaxMessageSize = 1 << 20
+	MaxMaxMessageSize = 1 << 30
+	// MinBackupInterval is the shortest BACKUP_INTERVAL besides 0.
+	MinBackupInterval = 5 * time.Minute
+)
 
 // Load reads the config from the environment. Errors name the variable but
 // never its value, since values may be secrets.
@@ -107,6 +120,10 @@ func (c Config) validate() error {
 		return errors.New("AUTH_RATE_LIMIT must not be negative")
 	case c.AuthRateWindow <= 0:
 		return errors.New("AUTH_RATE_WINDOW must be positive")
+	case c.MaxMessageSize < MinMaxMessageSize || c.MaxMessageSize > MaxMaxMessageSize:
+		return errors.New("MAX_MESSAGE_SIZE must be between 1048576 (1 MiB) and 1073741824 (1 GiB) bytes")
+	case c.BackupInterval != 0 && c.BackupInterval < MinBackupInterval:
+		return errors.New("BACKUP_INTERVAL must be 0 (off) or at least 5m")
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":

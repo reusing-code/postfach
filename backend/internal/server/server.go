@@ -21,6 +21,7 @@ import (
 	"github.com/reusing-code/postfach/backend/internal/accounts"
 	"github.com/reusing-code/postfach/backend/internal/archive"
 	"github.com/reusing-code/postfach/backend/internal/auth"
+	"github.com/reusing-code/postfach/backend/internal/backup"
 	"github.com/reusing-code/postfach/backend/internal/blobstore"
 	"github.com/reusing-code/postfach/backend/internal/config"
 	"github.com/reusing-code/postfach/backend/internal/httputil"
@@ -71,6 +72,8 @@ type services struct {
 	blobs    *blobstore.Store
 	archive  *archive.Store
 	accounts *accounts.Store
+	runs     *backup.RunStore
+	manager  *backup.Manager
 }
 
 func (s *Server) buildApp() (*app, error) {
@@ -79,7 +82,32 @@ func (s *Server) buildApp() (*app, error) {
 		return nil, err
 	}
 	handler, patterns := s.buildRoutes(svc)
-	return &app{handler: handler, patterns: patterns, start: func(context.Context) {}, background: &sync.WaitGroup{}}, nil
+	background := &sync.WaitGroup{}
+	start := func(ctx context.Context) {
+		svc.manager.Bind(ctx, background)
+		if s.cfg.BackupInterval > 0 {
+			backup.NewScheduler(svc.manager, s.userIDs, s.cfg.BackupInterval, s.logger).Start(ctx, background)
+			s.logger.Info("scheduled backups enabled", "interval", s.cfg.BackupInterval.String())
+		}
+	}
+	return &app{handler: handler, patterns: patterns, start: start, background: background}, nil
+}
+
+func (s *Server) userIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM users ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (s *Server) buildServices() (*services, error) {
@@ -98,7 +126,21 @@ func (s *Server) buildServices() (*services, error) {
 		blobs:    blobs,
 		archive:  arch,
 		accounts: accounts.NewStore(s.db, s.cfg.EncryptionKeyBytes, arch),
+		runs:     backup.NewRunStore(s.db),
 	}
+	// Runs left "running" belong to a previous process.
+	n, err := svc.runs.MarkInterrupted(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		s.logger.Info("marked interrupted backup runs", "count", n)
+	}
+	engine := backup.NewEngine(backup.EngineConfig{
+		DB: s.db, Dialer: s.dialer, Accounts: svc.accounts, Blobs: blobs, Runs: svc.runs,
+		MaxSize: s.cfg.MaxMessageSize, Logger: s.logger, Metrics: backup.NewMetrics(svc.registry),
+	})
+	svc.manager = backup.NewManager(engine, svc.accounts, svc.runs, s.logger)
 	svc.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
@@ -131,6 +173,12 @@ func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	apiMux.HandleFunc("PUT /api/v1/settings/password", authHandler.ChangePassword)
 
 	accountsHandler := accounts.NewHandler(svc.accounts, s.dialer, s.logger)
+	accountsHandler.SetBackupInfo(backup.NewDecorator(svc.manager, svc.runs))
+	backupHandler := backup.NewHandler(svc.manager, svc.runs, svc.accounts, s.logger)
+	apiMux.HandleFunc("POST /api/v1/backup", backupHandler.StartAll)
+	apiMux.HandleFunc("POST /api/v1/accounts/{id}/backup", backupHandler.Start)
+	apiMux.HandleFunc("GET /api/v1/accounts/{id}/runs", backupHandler.List)
+	apiMux.HandleFunc("GET /api/v1/runs/{runId}", backupHandler.Get)
 	apiMux.HandleFunc("GET /api/v1/accounts", accountsHandler.List)
 	apiMux.HandleFunc("POST /api/v1/accounts", accountsHandler.Create)
 	apiMux.HandleFunc("POST /api/v1/accounts/test", accountsHandler.TestConnection)

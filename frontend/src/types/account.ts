@@ -1,4 +1,5 @@
 import { z } from "zod/v4"
+import type { BackupStatus, Run } from "@/types/run"
 
 export type AccountKind = "imap" | "import"
 export type Security = "tls" | "starttls" | "none"
@@ -21,6 +22,8 @@ export interface Account {
   folders: FolderSelection[]
   createdAt: string
   updatedAt: string
+  backup?: BackupStatus
+  lastRun: Run | null
 }
 
 // Create and update body of an IMAP account. password is only sent when the

@@ -1,8 +1,12 @@
 import { useState } from "react"
+import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { Pencil, Plus, Trash2 } from "lucide-react"
+import { DatabaseBackup, History, Pencil, Plus, Trash2 } from "lucide-react"
 import { AccountDialog } from "@/components/account-dialog"
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog"
+import { RunCounters } from "@/components/run-counters"
+import { RunProgress } from "@/components/run-progress"
+import { RunStatusBadge } from "@/components/run-status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -10,6 +14,8 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAccounts, useCreateAccount, useDeleteAccount, useUpdateAccount } from "@/hooks/use-accounts"
 import { usePageTitle } from "@/hooks/use-page-title"
+import { isBusy, useRunFinishedToast, useStartBackup, useStartBackupAll } from "@/hooks/use-runs"
+import { formatDateTime } from "@/lib/format"
 import type { Account, AccountInput, ImportAccountInput } from "@/types/account"
 
 // toggleInput is the update body that only flips enabled; an IMAP update
@@ -37,6 +43,8 @@ export function AccountsPage() {
   const [editing, setEditing] = useState<Account | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleting, setDeleting] = useState<Account | null>(null)
+  const startBackupAll = useStartBackupAll()
+  useRunFinishedToast(accounts.data)
 
   function openCreate() {
     setEditing(null)
@@ -63,10 +71,20 @@ export function AccountsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">{t("nav.accounts")}</h1>
-        <Button onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          {t("accounts.create")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={startBackupAll.isPending || !items.some((a) => a.kind === "imap" && a.enabled && !isBusy(a))}
+            onClick={() => startBackupAll.mutate()}
+          >
+            <DatabaseBackup className="h-4 w-4" />
+            {t("runs.backupAll")}
+          </Button>
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" />
+            {t("accounts.create")}
+          </Button>
+        </div>
       </div>
 
       {accounts.isPending && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
@@ -94,9 +112,13 @@ export function AccountsPage() {
                       </div>
                       <EnabledSwitch account={account} onChange={setEnabled} />
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+                    <BackupStatusView account={account} />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <FolderCount account={account} />
-                      <RowActions account={account} onEdit={openEdit} onDelete={setDeleting} />
+                      <div className="flex items-center gap-1">
+                        <BackupButton account={account} />
+                        <RowActions account={account} onEdit={openEdit} onDelete={setDeleting} />
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -111,6 +133,7 @@ export function AccountsPage() {
                   <TableHead>{t("accounts.fields.name")}</TableHead>
                   <TableHead>{t("accounts.fields.host")}</TableHead>
                   <TableHead>{t("accounts.folders.title")}</TableHead>
+                  <TableHead>{t("runs.backup")}</TableHead>
                   <TableHead>{t("accounts.fields.enabled")}</TableHead>
                   <TableHead className="text-right">{t("common.actions")}</TableHead>
                 </TableRow>
@@ -121,8 +144,14 @@ export function AccountsPage() {
                     <TableCell><AccountName account={account} /></TableCell>
                     <TableCell className="text-muted-foreground">{account.kind === "import" ? "–" : account.host}</TableCell>
                     <TableCell><FolderCount account={account} /></TableCell>
+                    <TableCell className="max-w-xs whitespace-normal"><BackupStatusView account={account} /></TableCell>
                     <TableCell><EnabledSwitch account={account} onChange={setEnabled} /></TableCell>
-                    <TableCell className="text-right"><RowActions account={account} onEdit={openEdit} onDelete={setDeleting} /></TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <BackupButton account={account} />
+                        <RowActions account={account} onEdit={openEdit} onDelete={setDeleting} />
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -146,7 +175,7 @@ function AccountName({ account }: { account: Account }) {
   const { t } = useTranslation()
   return (
     <span className="flex flex-wrap items-center gap-2 font-medium">
-      <span className="break-all">{account.name}</span>
+      <span className="break-words [overflow-wrap:anywhere]">{account.name}</span>
       {account.kind === "import" && <Badge variant="secondary">{t("accounts.import")}</Badge>}
       {!account.enabled && <Badge variant="outline">{t("accounts.disabled")}</Badge>}
     </span>
@@ -167,6 +196,59 @@ function EnabledSwitch({ account, onChange }: { account: Account; onChange: (acc
       onCheckedChange={(checked) => onChange(account, checked)}
       aria-label={t("accounts.enabledFor", { name: account.name })}
     />
+  )
+}
+
+function BackupButton({ account }: { account: Account }) {
+  const { t } = useTranslation()
+  const startBackup = useStartBackup()
+  if (account.kind !== "imap") return null
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={!account.enabled || isBusy(account) || startBackup.isPending}
+      onClick={() => startBackup.mutate(account.id)}
+      aria-label={t("runs.backupNamed", { name: account.name })}
+    >
+      <DatabaseBackup className="h-4 w-4" />
+      <span className="hidden sm:inline">{t("runs.backupNow")}</span>
+    </Button>
+  )
+}
+
+// BackupStatusView shows a running backup's progress, a queued marker, or
+// the last run's result with a link to the history.
+function BackupStatusView({ account }: { account: Account }) {
+  const { t } = useTranslation()
+  if (account.kind !== "imap") return null
+  const backup = account.backup ?? { state: "idle" }
+  if (backup.state === "running" && backup.runId) return <RunProgress runId={backup.runId} />
+  if (backup.state === "queued") return <RunStatusBadge state="queued" />
+  const run = account.lastRun
+  return (
+    <div className="space-y-1">
+      {run ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <RunStatusBadge state={run.state} />
+            {run.errorCode && <span className="text-destructive">{t(`errors.${run.errorCode}`, { defaultValue: run.errorCode })}</span>}
+            <span className="text-muted-foreground">{formatDateTime(run.finishedAt ?? run.startedAt)}</span>
+          </div>
+          <RunCounters counters={run} />
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t("runs.never")}</p>
+      )}
+      <Link
+        to="/accounts/$accountId/runs"
+        params={{ accountId: account.id }}
+        className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
+      >
+        <History className="h-3.5 w-3.5" aria-hidden />
+        {t("runs.historyOf", { name: account.name })}
+      </Link>
+    </div>
   )
 }
 
