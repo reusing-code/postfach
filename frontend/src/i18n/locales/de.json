@@ -2,5 +2,55 @@
   "app": {
     "title": "Postfach",
     "tagline": "Dein persönliches E-Mail-Archiv"
+  },
+  "nav": {
+    "main": "Hauptnavigation",
+    "menu": "Menü",
+    "search": "Suche",
+    "settings": "Einstellungen",
+    "language": "Sprache",
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "auth": {
+    "login": "Anmelden",
+    "register": "Registrieren",
+    "email": "E-Mail",
+    "emailPlaceholder": "du@example.com",
+    "password": "Passwort",
+    "passwordPlaceholder": "Passwort eingeben",
+    "loginTitle": "Bei deinem Konto anmelden",
+    "registerTitle": "Konto erstellen",
+    "confirmPassword": "Passwort bestätigen",
+    "confirmPasswordPlaceholder": "Passwort wiederholen",
+    "passwordMismatch": "Die Passwörter stimmen nicht überein",
+    "passwordTooShort": "Das Passwort muss mindestens 8 Zeichen lang sein",
+    "switchToRegister": "Noch kein Konto? Registrieren",
+    "switchToLogin": "Schon ein Konto? Anmelden",
+    "logout": "Abmelden",
+    "showPassword": "Passwort anzeigen",
+    "hidePassword": "Passwort verbergen"
+  },
+  "settings": {
+    "changePassword": "Passwort ändern",
+    "changePasswordDescription": "Ändere dein Passwort. Dabei wirst du auf allen anderen Geräten abgemeldet.",
+    "currentPassword": "Aktuelles Passwort",
+    "newPassword": "Neues Passwort",
+    "passwordChanged": "Passwort geändert."
+  },
+  "common": {
+    "loading": "Wird geladen …",
+    "error": "Etwas ist schiefgelaufen."
+  },
+  "errors": {
+    "invalid_input": "Bitte prüfe deine Eingabe: {{detail}}",
+    "conflict": "Die Änderung passt nicht zum aktuellen Stand. Lade neu und versuche es noch einmal.",
+    "invalid_credentials": "E-Mail oder Passwort ist falsch.",
+    "registration_closed": "Die Registrierung ist geschlossen.",
+    "email_taken": "Diese E-Mail ist bereits registriert.",
+    "rate_limited": "Zu viele Versuche. Bitte versuche es später noch einmal.",
+    "wrong_password": "Das aktuelle Passwort ist falsch.",
+    "body_too_large": "Die Anfrage ist zu groß.",
+    "internal_error": "Auf dem Server ist etwas schiefgelaufen."
   }
 }

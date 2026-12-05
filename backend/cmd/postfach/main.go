@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/reusing-code/postfach/backend/internal/config"
+	"github.com/reusing-code/postfach/backend/internal/db"
 	"github.com/reusing-code/postfach/backend/internal/server"
 )
 
@@ -37,11 +41,31 @@ func serve(stdout, stderr io.Writer) int {
 	logger := newLogger(cfg, stdout)
 	slog.SetDefault(logger)
 
-	if err := server.New(cfg, logger).Run(); err != nil {
+	sqlDB, err := openDB(cfg)
+	if err != nil {
+		logger.Error("opening database", "error", err)
+		return 1
+	}
+	// Run returns only after the background work stopped, so the close
+	// always runs after the last write.
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			logger.Error("closing database", "error", err)
+		}
+	}()
+
+	if err := server.New(cfg, logger, sqlDB).Run(); err != nil {
 		logger.Error("server error", "error", err)
 		return 1
 	}
 	return 0
+}
+
+func openDB(cfg config.Config) (*sql.DB, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("creating data dir: %w", err)
+	}
+	return db.Open(context.Background(), filepath.Join(cfg.DataDir, "postfach.db"))
 }
 
 func newLogger(cfg config.Config, w io.Writer) *slog.Logger {

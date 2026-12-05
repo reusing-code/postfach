@@ -2,11 +2,15 @@ package httputil
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/reusing-code/postfach/backend/internal/db"
 )
 
 func jsonRequest(body string) *http.Request {
@@ -62,5 +66,29 @@ func TestWriteError(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("content type = %q", ct)
+	}
+}
+
+func TestStoreError(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	for _, tt := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{fmt.Errorf("account: %w", db.ErrNotFound), http.StatusNotFound, "not_found"},
+		{db.ErrConflict, http.StatusConflict, "conflict"},
+		{errors.New("disk full"), http.StatusInternalServerError, "internal_error"},
+	} {
+		rec := httptest.NewRecorder()
+		StoreError(logger, rec, tt.err)
+		var resp map[string]string
+		_ = json.NewDecoder(rec.Body).Decode(&resp)
+		if rec.Code != tt.status || resp["code"] != tt.code {
+			t.Errorf("%v: %d %v", tt.err, rec.Code, resp)
+		}
+		if strings.Contains(rec.Body.String(), "disk full") {
+			t.Error("internal error text leaked")
+		}
 	}
 }

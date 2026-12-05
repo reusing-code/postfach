@@ -33,6 +33,9 @@ window.matchMedia ??= (query: string) => ({
   dispatchEvent: () => false,
 })
 
+// jsdom only logs "not implemented"; the router scrolls on navigation.
+window.scrollTo = () => {}
+
 beforeAll(async () => {
   await i18n.changeLanguage("en")
 })

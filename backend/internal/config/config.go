@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -18,6 +20,19 @@ type Config struct {
 	CORSOrigin  string `env:"CORS_ORIGIN"`
 	StaticDir   string `env:"STATIC_DIR"`
 	Environment string `env:"ENVIRONMENT" envDefault:"development"`
+	JWTSecret   string `env:"JWT_SECRET,required"`
+
+	// POST /auth/register: unset = open until the first user exists, then
+	// closed; true = always open; false = always closed.
+	RegistrationEnabled string       `env:"REGISTRATION_ENABLED"`
+	Registration        Registration `env:"-"`
+
+	// Per-IP request budget for /auth/login and /auth/register. 0 disables.
+	AuthRateLimit  int           `env:"AUTH_RATE_LIMIT"  envDefault:"10"`
+	AuthRateWindow time.Duration `env:"AUTH_RATE_WINDOW" envDefault:"1m"`
+	// Take client IPs from X-Real-IP / X-Forwarded-For; only enable behind a
+	// reverse proxy that sets these headers, as clients can spoof them otherwise.
+	TrustProxy bool `env:"TRUST_PROXY" envDefault:"false"`
 }
 
 // Load reads the config from the environment. Errors name the variable but
@@ -30,7 +45,42 @@ func Load() (Config, error) {
 	if err := cfg.validate(); err != nil {
 		return cfg, err
 	}
+	registration, err := parseRegistration(cfg.RegistrationEnabled)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Registration = registration
 	return cfg, nil
+}
+
+// MinJWTSecretBytes is the shortest JWT_SECRET accepted (HS256 keys
+// should be at least as long as the hash).
+const MinJWTSecretBytes = 32
+
+// Registration says who may use POST /auth/register.
+type Registration int
+
+const (
+	// RegistrationFirstUser is open while no user exists.
+	RegistrationFirstUser Registration = iota
+	RegistrationOpen
+	RegistrationClosed
+)
+
+func parseRegistration(raw string) (Registration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return RegistrationFirstUser, nil
+	}
+	open, err := strconv.ParseBool(raw)
+	switch {
+	case err != nil:
+		return 0, errors.New("REGISTRATION_ENABLED must be true, false or unset")
+	case open:
+		return RegistrationOpen, nil
+	default:
+		return RegistrationClosed, nil
+	}
 }
 
 func (c Config) validate() error {
@@ -41,6 +91,12 @@ func (c Config) validate() error {
 		return errors.New("DATA_DIR must not be empty")
 	case c.LogFormat != "text" && c.LogFormat != "json":
 		return errors.New("LOG_FORMAT must be text or json")
+	case len(c.JWTSecret) < MinJWTSecretBytes:
+		return fmt.Errorf("JWT_SECRET must be at least %d bytes", MinJWTSecretBytes)
+	case c.AuthRateLimit < 0:
+		return errors.New("AUTH_RATE_LIMIT must not be negative")
+	case c.AuthRateWindow <= 0:
+		return errors.New("AUTH_RATE_WINDOW must be positive")
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":

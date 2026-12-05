@@ -2,5 +2,55 @@
   "app": {
     "title": "Postfach",
     "tagline": "Your personal email archive"
+  },
+  "nav": {
+    "main": "Main navigation",
+    "menu": "Menu",
+    "search": "Search",
+    "settings": "Settings",
+    "language": "Language",
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "auth": {
+    "login": "Sign In",
+    "register": "Sign Up",
+    "email": "Email",
+    "emailPlaceholder": "you@example.com",
+    "password": "Password",
+    "passwordPlaceholder": "Enter your password",
+    "loginTitle": "Sign in to your account",
+    "registerTitle": "Create an account",
+    "confirmPassword": "Confirm Password",
+    "confirmPasswordPlaceholder": "Repeat your password",
+    "passwordMismatch": "Passwords do not match",
+    "passwordTooShort": "Password must be at least 8 characters",
+    "switchToRegister": "Don't have an account? Sign up",
+    "switchToLogin": "Already have an account? Sign in",
+    "logout": "Logout",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
+  },
+  "settings": {
+    "changePassword": "Change Password",
+    "changePasswordDescription": "Update your account password. This signs you out on every other device.",
+    "currentPassword": "Current Password",
+    "newPassword": "New Password",
+    "passwordChanged": "Password changed."
+  },
+  "common": {
+    "loading": "Loading...",
+    "error": "Something went wrong."
+  },
+  "errors": {
+    "invalid_input": "Please check your input: {{detail}}",
+    "conflict": "This change conflicts with the current state. Reload and try again.",
+    "invalid_credentials": "Wrong email or password.",
+    "registration_closed": "Registration is closed.",
+    "email_taken": "This email is already registered.",
+    "rate_limited": "Too many attempts. Please try again later.",
+    "wrong_password": "The current password is wrong.",
+    "body_too_large": "The request is too large.",
+    "internal_error": "Something went wrong on the server."
   }
 }

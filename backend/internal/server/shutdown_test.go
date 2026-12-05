@@ -30,7 +30,7 @@ func slowBackground(finished *atomic.Bool) *app {
 }
 
 func testServer() *Server {
-	return New(config.Config{}, slog.New(slog.DiscardHandler))
+	return New(config.Config{}, slog.New(slog.DiscardHandler), nil)
 }
 
 func TestServe_WaitsForBackgroundWorkOnSignal(t *testing.T) {

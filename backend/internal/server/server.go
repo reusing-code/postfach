@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/reusing-code/postfach/backend/internal/auth"
 	"github.com/reusing-code/postfach/backend/internal/config"
 	"github.com/reusing-code/postfach/backend/internal/httputil"
 	"github.com/reusing-code/postfach/backend/internal/middleware"
@@ -24,10 +26,13 @@ import (
 type Server struct {
 	cfg    config.Config
 	logger *slog.Logger
+	db     *sql.DB
 }
 
-func New(cfg config.Config, logger *slog.Logger) *Server {
-	return &Server{cfg: cfg, logger: logger}
+// New builds the server on an open database; the caller closes it after Run
+// returns.
+func New(cfg config.Config, logger *slog.Logger, sqlDB *sql.DB) *Server {
+	return &Server{cfg: cfg, logger: logger, db: sqlDB}
 }
 
 // app is the fully wired server: the handler plus the pieces tests need.
@@ -45,15 +50,36 @@ func (s *Server) buildApp() (*app, error) {
 	return &app{handler: handler, patterns: patterns, start: func(context.Context) {}, background: &sync.WaitGroup{}}, nil
 }
 
+// buildRoutes builds the public routes, the protected API (JWT) and the
+// middleware chain. It returns the handler and the protected API patterns.
 func (s *Server) buildRoutes() (http.Handler, []string) {
+	jwtSecret := []byte(s.cfg.JWTSecret)
+	authStore := auth.NewStore(s.db)
+	authHandler := auth.NewHandler(authStore, s.logger, jwtSecret, s.cfg.Registration)
+
 	apiMux := newAPIMux()
+	apiMux.HandleFunc("GET /api/v1/auth/me", authHandler.Me)
+	apiMux.HandleFunc("PUT /api/v1/settings/password", authHandler.ChangePassword)
+
+	protectedAPI := middleware.Auth(jwtSecret,
+		middleware.WithTokenVersions(authStore),
+		middleware.WithAuthLogger(s.logger),
+	)(apiMux)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("GET /api/version", version.Handler)
-	mux.Handle("/api/v1/", apiMux)
+
+	authRateLimit := middleware.RateLimitPerIP(s.cfg.AuthRateLimit, s.cfg.AuthRateWindow, s.cfg.TrustProxy)
+	if s.cfg.AuthRateLimit <= 0 {
+		s.logger.Info("auth rate limiting disabled", "reason", "AUTH_RATE_LIMIT is 0")
+	}
+	mux.Handle("POST /api/v1/auth/register", authRateLimit(http.HandlerFunc(authHandler.Register)))
+	mux.Handle("POST /api/v1/auth/login", authRateLimit(http.HandlerFunc(authHandler.Login)))
+	mux.HandleFunc("GET /api/v1/auth/config", authHandler.Config)
+	mux.Handle("/api/v1/", protectedAPI)
 
 	if s.cfg.StaticDir != "" {
 		mux.Handle("/", spaHandler(s.cfg.StaticDir))
@@ -74,7 +100,12 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	httputil.WriteJSON(s.logger, w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (s *Server) readyz(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	if err := s.db.PingContext(r.Context()); err != nil {
+		s.logger.Warn("readiness check failed", "check", "database")
+		httputil.WriteJSON(s.logger, w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+		return
+	}
 	if err := checkDataDir(s.cfg.DataDir); err != nil {
 		s.logger.Warn("readiness check failed", "check", "data_dir")
 		httputil.WriteJSON(s.logger, w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})

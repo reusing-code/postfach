@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+
+	"github.com/reusing-code/postfach/backend/internal/db"
 )
 
 func WriteJSON(logger *slog.Logger, w http.ResponseWriter, status int, v any) {
@@ -61,4 +63,18 @@ func Error(logger *slog.Logger, w http.ResponseWriter, status int, msg string) {
 // WriteError answers with a message and a stable machine-readable code.
 func WriteError(logger *slog.Logger, w http.ResponseWriter, status int, code, msg string) {
 	WriteJSON(logger, w, status, map[string]string{"error": msg, "code": code})
+}
+
+// StoreError maps store sentinel errors to HTTP responses: 404 not_found,
+// 409 conflict, otherwise a logged 500.
+func StoreError(logger *slog.Logger, w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		WriteError(logger, w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, db.ErrConflict):
+		WriteError(logger, w, http.StatusConflict, "conflict", "conflict")
+	default:
+		logger.Error("store error", "error", err)
+		WriteError(logger, w, http.StatusInternalServerError, "internal_error", "internal error")
+	}
 }

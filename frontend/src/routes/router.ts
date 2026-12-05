@@ -1,8 +1,18 @@
-import { createRouter } from "@tanstack/react-router"
+import { lazy } from "react"
+import { createRoute, createRouter } from "@tanstack/react-router"
 import { rootRoute } from "./__root"
 import { indexRoute } from "./index"
+import { loginRoute } from "./login"
 
-const routeTree = rootRoute.addChildren([indexRoute])
+const SettingsPage = lazy(() => import("./settings").then((module) => ({ default: module.SettingsPage })))
+
+export const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  component: SettingsPage,
+})
+
+const routeTree = rootRoute.addChildren([indexRoute, loginRoute, settingsRoute])
 
 export const router = createRouter({ routeTree })
 

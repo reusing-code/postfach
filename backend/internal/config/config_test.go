@@ -2,11 +2,21 @@ package config
 
 import (
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
+const testJWTSecret = "0123456789abcdef0123456789abcdef"
+
+func setRequired(t *testing.T) {
+	t.Helper()
+	t.Setenv("JWT_SECRET", testJWTSecret)
+}
+
 func TestLoadDefaults(t *testing.T) {
+	setRequired(t)
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -14,9 +24,13 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Port != 8080 || cfg.DataDir != "./data" || cfg.LogFormat != "text" || cfg.LogLevel != "info" || cfg.Environment != "development" {
 		t.Errorf("defaults = %+v", cfg)
 	}
+	if cfg.AuthRateLimit != 10 || cfg.AuthRateWindow != time.Minute || cfg.TrustProxy || cfg.Registration != RegistrationFirstUser {
+		t.Errorf("auth defaults = %+v", cfg)
+	}
 }
 
 func TestLoadErrorNamesVariableNotValue(t *testing.T) {
+	setRequired(t)
 	t.Setenv("PORT", "abc-secret")
 	_, err := Load()
 	if err == nil {
@@ -38,9 +52,15 @@ func TestLoadValidation(t *testing.T) {
 		{"log format", "LOG_FORMAT", "xml", "LOG_FORMAT"},
 		{"log level", "LOG_LEVEL", "verbose", "LOG_LEVEL"},
 		{"data dir", "DATA_DIR", " ", "DATA_DIR"},
+		{"short jwt secret", "JWT_SECRET", "short", "JWT_SECRET"},
+		{"negative rate limit", "AUTH_RATE_LIMIT", "-1", "AUTH_RATE_LIMIT"},
+		{"zero rate window", "AUTH_RATE_WINDOW", "0s", "AUTH_RATE_WINDOW"},
+		{"bad rate window", "AUTH_RATE_WINDOW", "soon", "AUTH_RATE_WINDOW"},
+		{"bad trust proxy", "TRUST_PROXY", "perhaps", "TRUST_PROXY"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
 			t.Setenv(tt.key, tt.value)
 			_, err := Load()
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -55,5 +75,56 @@ func TestSlogLevel(t *testing.T) {
 		if got := (Config{LogLevel: level}).SlogLevel(); got != want {
 			t.Errorf("%s: %v, want %v", level, got, want)
 		}
+	}
+}
+
+func TestLoadJWTSecretRequired(t *testing.T) {
+	os.Unsetenv("JWT_SECRET")
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "JWT_SECRET is required") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLoadSecretNeverInError(t *testing.T) {
+	t.Setenv("JWT_SECRET", "short-secret-canary")
+	_, err := Load()
+	if err == nil || strings.Contains(err.Error(), "short-secret-canary") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLoadRegistration(t *testing.T) {
+	tests := []struct {
+		value   string
+		unset   bool
+		want    Registration
+		wantErr bool
+	}{
+		{unset: true, want: RegistrationFirstUser},
+		{value: "", want: RegistrationFirstUser},
+		{value: "true", want: RegistrationOpen},
+		{value: "1", want: RegistrationOpen},
+		{value: "false", want: RegistrationClosed},
+		{value: "maybe", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("REGISTRATION_ENABLED", tt.value)
+			if tt.unset {
+				os.Unsetenv("REGISTRATION_ENABLED")
+			}
+			cfg, err := Load()
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "REGISTRATION_ENABLED") || strings.Contains(err.Error(), "maybe") {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err != nil || cfg.Registration != tt.want {
+				t.Fatalf("Registration = %v, err = %v, want %v", cfg.Registration, err, tt.want)
+			}
+		})
 	}
 }
