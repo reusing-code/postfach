@@ -111,10 +111,27 @@ export async function getBlob(path: string): Promise<Blob> {
   return res.blob()
 }
 
+// filenameFrom reads the file name of a Content-Disposition header:
+// filename*=UTF-8''… (RFC 5987), else filename="…" or filename=token.
+export function filenameFrom(disposition: string): string | undefined {
+  const extended = /filename\*=(?:UTF-8|utf-8)''([^;]+)/.exec(disposition)?.[1]
+  if (extended) {
+    try {
+      return decodeURIComponent(extended.trim())
+    } catch {
+      // fall through to the plain parameter
+    }
+  }
+  const quoted = /filename="([^"]*)"/.exec(disposition)?.[1]
+  if (quoted) return quoted
+  return /filename=([^;\s]+)/.exec(disposition)?.[1]
+}
+
+// download fetches path with the session's token (never a token in a URL)
+// and saves the response as a file.
 export async function download(path: string, fallbackFilename: string): Promise<void> {
   const res = await send("GET", path)
-  const disposition = res.headers.get("Content-Disposition") ?? ""
-  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackFilename
+  const filename = filenameFrom(res.headers.get("Content-Disposition") ?? "") || fallbackFilename
   const url = URL.createObjectURL(await res.blob())
   const link = document.createElement("a")
   link.href = url

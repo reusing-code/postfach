@@ -149,3 +149,36 @@ Errors: `400 invalid_query` for a malformed parameter, `400 query_too_long` for 
 `Hit`: `{id, date, from: {name, address}, to: [{name, address}], subject, snippet, hasAttachments, size, locations: [{accountId, accountName, folder}]}`. `id` is the message ID of `/messages/{id}`. `snippet` is plain text: with `q` the matching passage of the body, otherwise its beginning. All text is plain text and must be rendered as such.
 
 **Query syntax:** words are matched in the subject, the sender and recipient names and addresses, the body text (HTML converted to text when there is no plain part) and the attachment file names. Several words must all match (AND). `"quoted words"` match as a phrase (an unclosed quote runs to the end). A word ending in `*` matches as a prefix (`rechn*` finds `Rechnung`). Matching is case-insensitive and ignores diacritics (`muller` finds `Müller` and the other way round); `ß` is not `ss` and `ä` is not `ae`. Operators such as `AND`, `OR`, `NOT`, `NEAR`, parentheses, `^`, `:` and `-` are searched as plain text. At most 32 terms are used; a query without letters or digits lists everything. Attachment contents are not searched.
+
+## Messages
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/messages/{id}` | A message with its sanitised HTML body; `?remote=1` keeps `https` images |
+| GET | `/messages/{id}/attachments/{partId}` | Download one part (decoded) |
+| GET | `/messages/{id}/raw` | Download the original `.eml` |
+
+`/messages/{id}`:
+
+```json
+{
+  "id": 42, "messageId": "abc@example.com", "date": "2025-11-03T10:00:00Z",
+  "from": {"name": "Max Müller", "address": "max@example.com"}, "to": [], "cc": [], "replyTo": [],
+  "subject": "Rechnung", "size": 12345, "broken": false,
+  "locations": [{"accountId": "uuid", "accountName": "Private", "kind": "imap", "folder": "archive/2025", "uidValidity": 1, "uid": 7, "firstSeenAt": "…"},
+                {"accountId": "uuid", "accountName": "Mailstore", "kind": "import", "folder": "Inbox", "fileName": "a.eml", "firstSeenAt": "…"}],
+  "attachments": [{"partId": "2", "fileName": "rechnung.pdf", "contentType": "application/pdf", "size": 2048, "inline": false}],
+  "text": "plain text body", "textTruncated": false,
+  "html": "<p>sanitised</p>", "remoteContentBlocked": 2
+}
+```
+
+- `date` is the `Date` header, else the date used for sorting. `broken` marks a message whose MIME structure could not be read; its raw text is in `text`.
+- `text` is the plain-text body (at most 2 MiB, `textTruncated` when cut). `html` is the HTML body after sanitising (empty when there is none). Clients must show `html` only in a sandboxed frame without scripts (see the web UI) and `text` as text.
+- Sanitising: an allowlist keeps text formatting, tables, lists, links and images; scripts, event handlers, `javascript:` and other non-http(s)/mailto URLs, frames, objects, embeds, forms, `meta`, `base`, `link`, `style` elements, SVG and CSS with `url()`, `expression`, `@import` or escapes are removed. Links get `target="_blank" rel="noopener noreferrer"`. Inline images (`cid:`) become `data:` URIs (image types except SVG, at most 2 MiB each and 10 MiB per message). Remote images are removed and counted in `remoteContentBlocked`; with `?remote=1` `https` images stay (plain `http` never does).
+- `attachments` lists every part that is not the body, including inline images (`inline: true`) and attached messages (`message/rfc822`, named after their subject). `partId` follows IMAP part numbering (`2`, `1.2`, `2.1`).
+- `Cache-Control: private, no-store`.
+
+Downloads (`/attachments/{partId}`, `/raw`) are always `Content-Disposition: attachment` with a sanitised file name (no path, quotes or control characters, at most 150 bytes; `attachment-<partId>` or `message-<id>.eml` as fallback), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` and `Cache-Control: private, no-store`. The content type is the part's own, except types a browser could render or run (HTML, XHTML, SVG and other XML, JavaScript, `message/rfc822`, unparseable types), which are sent as `application/octet-stream`. `/raw` is `message/rfc822`. Both need the bearer token like every route; clients fetch them and save the response, they never put a token into a URL.
+
+Errors: `400 invalid_input` (malformed ID or part ID), `404 not_found` (unknown or another user's message, unknown part), `500 blob_corrupt` (the stored file does not match its hash) or `500 blob_missing`; error bodies never contain message content.

@@ -78,6 +78,10 @@
     "backup_running": "A backup of this mailbox is running.",
     "account_disabled": "The mailbox is disabled.",
     "shutting_down": "The server is shutting down.",
+    "blob_corrupt": "The stored message file is damaged.",
+    "blob_missing": "The stored message file is missing.",
+    "query_too_long": "The search text is too long.",
+    "invalid_query": "The search could not be read.",
     "password_required": "The stored password is only used for the stored server, port, security and username. Enter the password.",
     "no_folders": "No folder is selected for this mailbox."
   },
@@ -227,6 +231,24 @@
   "message": {
     "back": "Back to the search",
     "unknownSender": "(no sender)",
-    "noSubject": "(no subject)"
+    "noSubject": "(no subject)",
+    "title": "Message",
+    "body": "Message content",
+    "from": "From",
+    "to": "To",
+    "cc": "Cc",
+    "date": "Date",
+    "downloadRaw": "Download .eml",
+    "attachments": "Attachments",
+    "attachmentCount_one": "{{count}} attachment",
+    "attachmentCount_other": "{{count}} attachments",
+    "unnamedAttachment": "Attachment {{part}}",
+    "downloadNamed": "Download {{name}}",
+    "remoteBlocked_one": "{{count}} remote image was blocked to protect your privacy.",
+    "remoteBlocked_other": "{{count}} remote images were blocked to protect your privacy.",
+    "showRemote": "Show remote content",
+    "broken": "This message is damaged; it is shown as raw text.",
+    "truncated": "The text is cut off here; download the .eml for the whole message.",
+    "noContent": "This message has no text to show. Download the .eml to open it in a mail program."
   }
 }

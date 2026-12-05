@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { ApiError, USER_KEY, del, download, get, getToken, post, postForm, sendJson, setToken } from "@/lib/api"
+import { ApiError, USER_KEY, filenameFrom, del, download, get, getToken, post, postForm, sendJson, setToken } from "@/lib/api"
 
 function respond(status: number, body?: unknown, headers: Record<string, string> = {}) {
   const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -124,5 +124,14 @@ describe("send", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe("filenameFrom", () => {
+  it("reads every form of the parameter", () => {
+    expect(filenameFrom(`attachment; filename*=utf-8''Rechnung%20M%C3%A4rz.pdf`)).toBe("Rechnung März.pdf")
+    expect(filenameFrom(`attachment; filename="a b.pdf"`)).toBe("a b.pdf")
+    expect(filenameFrom("attachment; filename=message-7.eml")).toBe("message-7.eml")
+    expect(filenameFrom("attachment")).toBeUndefined()
   })
 })

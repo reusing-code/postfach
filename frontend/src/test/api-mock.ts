@@ -7,6 +7,7 @@ export interface ApiCall {
   body: unknown
   // The body of a multipart request.
   form?: FormData
+  headers: Record<string, string>
 }
 
 class ApiFailure {
@@ -46,6 +47,7 @@ export function mockApi(routes: Record<string, unknown>) {
       path: path + url.search,
       body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
       ...(init?.body instanceof FormData ? { form: init.body } : {}),
+      headers: { ...(init?.headers as Record<string, string> | undefined) },
     }
     calls.push(call)
 
@@ -55,6 +57,7 @@ export function mockApi(routes: Record<string, unknown>) {
     const result: unknown = await (typeof handler === "function" ? (handler as (call: ApiCall) => unknown)(call) : handler)
     if (result instanceof ApiFailure) return json(result.status, { error: result.message, ...(result.code ? { code: result.code } : {}) })
     if (result === undefined) return new Response(null, { status: 204 })
+    if (result instanceof Response) return result
     return json(200, result)
   })
   vi.stubGlobal("fetch", fetchMock)

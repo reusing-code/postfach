@@ -34,3 +34,41 @@ export interface ArchiveFolder {
   folder: string
   messages: number
 }
+
+export interface MessageLocation {
+  accountId: string
+  accountName: string
+  kind: "imap" | "import"
+  folder: string
+  uidValidity?: number
+  uid?: number
+  fileName?: string
+  firstSeenAt: string
+}
+
+export interface MessageAttachment {
+  partId: string
+  fileName: string
+  contentType: string
+  size: number
+  inline: boolean
+}
+
+export interface MessageDetail {
+  id: number
+  messageId: string
+  date: string
+  from: Address
+  to: Address[]
+  cc: Address[]
+  replyTo: Address[]
+  subject: string
+  size: number
+  broken: boolean
+  locations: MessageLocation[]
+  attachments: MessageAttachment[]
+  text: string
+  textTruncated: boolean
+  html: string
+  remoteContentBlocked: number
+}

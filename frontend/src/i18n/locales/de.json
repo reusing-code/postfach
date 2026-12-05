@@ -78,6 +78,10 @@
     "backup_running": "Eine Sicherung dieses Postfachs läuft.",
     "account_disabled": "Das Postfach ist deaktiviert.",
     "shutting_down": "Der Server fährt herunter.",
+    "blob_corrupt": "Die gespeicherte Nachrichtendatei ist beschädigt.",
+    "blob_missing": "Die gespeicherte Nachrichtendatei fehlt.",
+    "query_too_long": "Der Suchtext ist zu lang.",
+    "invalid_query": "Die Suche konnte nicht gelesen werden.",
     "password_required": "Das gespeicherte Passwort wird nur für den gespeicherten Server, Port, Sicherheit und Benutzernamen verwendet. Gib das Passwort ein.",
     "no_folders": "Für dieses Postfach ist kein Ordner ausgewählt."
   },
@@ -227,6 +231,24 @@
   "message": {
     "back": "Zurück zur Suche",
     "unknownSender": "(kein Absender)",
-    "noSubject": "(kein Betreff)"
+    "noSubject": "(kein Betreff)",
+    "title": "Nachricht",
+    "body": "Nachrichteninhalt",
+    "from": "Von",
+    "to": "An",
+    "cc": "Cc",
+    "date": "Datum",
+    "downloadRaw": ".eml herunterladen",
+    "attachments": "Anhänge",
+    "attachmentCount_one": "{{count}} Anhang",
+    "attachmentCount_other": "{{count}} Anhänge",
+    "unnamedAttachment": "Anhang {{part}}",
+    "downloadNamed": "{{name}} herunterladen",
+    "remoteBlocked_one": "{{count}} externes Bild wurde zum Schutz deiner Privatsphäre blockiert.",
+    "remoteBlocked_other": "{{count}} externe Bilder wurden zum Schutz deiner Privatsphäre blockiert.",
+    "showRemote": "Externe Inhalte anzeigen",
+    "broken": "Diese Nachricht ist beschädigt und wird als Rohtext angezeigt.",
+    "truncated": "Der Text endet hier; lade die .eml für die ganze Nachricht herunter.",
+    "noContent": "Diese Nachricht hat keinen anzeigbaren Text. Lade die .eml herunter, um sie in einem Mailprogramm zu öffnen."
   }
 }

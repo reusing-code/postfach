@@ -1,5 +1,5 @@
 // Package messages serves the archive over HTTP: search, the folder list,
-// and (commit 7) message detail and downloads.
+// message detail with sanitised HTML, and downloads.
 package messages
 
 import (
