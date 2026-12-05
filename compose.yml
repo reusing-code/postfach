@@ -7,6 +7,8 @@ services:
       - "8080:8080"
     volumes:
       - app-data:/app/data
+      # A Mailstore Home export for `postfach import-eml`, read-only:
+      # - ./mailstore-export:/import:ro
     environment:
       - PORT=8080
       - LOG_FORMAT=json

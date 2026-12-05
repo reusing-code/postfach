@@ -15,9 +15,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/reusing-code/postfach/backend/internal/accounts"
+	"github.com/reusing-code/postfach/backend/internal/archive"
 	"github.com/reusing-code/postfach/backend/internal/auth"
+	"github.com/reusing-code/postfach/backend/internal/blobstore"
 	"github.com/reusing-code/postfach/backend/internal/config"
 	"github.com/reusing-code/postfach/backend/internal/httputil"
 	"github.com/reusing-code/postfach/backend/internal/imapx"
@@ -57,14 +61,67 @@ type app struct {
 	background *sync.WaitGroup
 }
 
+// staleStagingAge is how old a staging file must be before startup removes
+// it; younger ones may belong to an import running next to the server.
+const staleStagingAge = 24 * time.Hour
+
+// services is everything the routes and the background start need.
+type services struct {
+	registry *prometheus.Registry
+	blobs    *blobstore.Store
+	archive  *archive.Store
+	accounts *accounts.Store
+}
+
 func (s *Server) buildApp() (*app, error) {
-	handler, patterns := s.buildRoutes()
+	svc, err := s.buildServices()
+	if err != nil {
+		return nil, err
+	}
+	handler, patterns := s.buildRoutes(svc)
 	return &app{handler: handler, patterns: patterns, start: func(context.Context) {}, background: &sync.WaitGroup{}}, nil
+}
+
+func (s *Server) buildServices() (*services, error) {
+	blobs, err := blobstore.New(s.cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	if n, err := blobs.CleanStale(staleStagingAge); err != nil {
+		s.logger.Warn("cleaning staging files failed", "error", err)
+	} else if n > 0 {
+		s.logger.Info("removed stale staging files", "count", n)
+	}
+	arch := archive.NewStore(s.db, blobs)
+	svc := &services{
+		registry: prometheus.NewRegistry(),
+		blobs:    blobs,
+		archive:  arch,
+		accounts: accounts.NewStore(s.db, s.cfg.EncryptionKeyBytes, arch),
+	}
+	svc.registry.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "postfach_archive_messages",
+			Help: "Number of stored messages (all users).",
+		}, func() float64 {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			n, err := arch.Count(ctx)
+			if err != nil {
+				s.logger.Warn("counting messages for metrics failed", "error", err)
+				return 0
+			}
+			return float64(n)
+		}),
+	)
+	return svc, nil
 }
 
 // buildRoutes builds the public routes, the protected API (JWT) and the
 // middleware chain. It returns the handler and the protected API patterns.
-func (s *Server) buildRoutes() (http.Handler, []string) {
+func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	jwtSecret := []byte(s.cfg.JWTSecret)
 	authStore := auth.NewStore(s.db)
 	authHandler := auth.NewHandler(authStore, s.logger, jwtSecret, s.cfg.Registration)
@@ -73,7 +130,7 @@ func (s *Server) buildRoutes() (http.Handler, []string) {
 	apiMux.HandleFunc("GET /api/v1/auth/me", authHandler.Me)
 	apiMux.HandleFunc("PUT /api/v1/settings/password", authHandler.ChangePassword)
 
-	accountsHandler := accounts.NewHandler(accounts.NewStore(s.db, s.cfg.EncryptionKeyBytes), s.dialer, s.logger)
+	accountsHandler := accounts.NewHandler(svc.accounts, s.dialer, s.logger)
 	apiMux.HandleFunc("GET /api/v1/accounts", accountsHandler.List)
 	apiMux.HandleFunc("POST /api/v1/accounts", accountsHandler.Create)
 	apiMux.HandleFunc("POST /api/v1/accounts/test", accountsHandler.TestConnection)
@@ -90,7 +147,7 @@ func (s *Server) buildRoutes() (http.Handler, []string) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
-	mux.Handle("GET /metrics", promhttp.Handler())
+	mux.Handle("GET /metrics", promhttp.HandlerFor(svc.registry, promhttp.HandlerOpts{}))
 	mux.HandleFunc("GET /api/version", version.Handler)
 
 	authRateLimit := middleware.RateLimitPerIP(s.cfg.AuthRateLimit, s.cfg.AuthRateWindow, s.cfg.TrustProxy)
@@ -109,7 +166,7 @@ func (s *Server) buildRoutes() (http.Handler, []string) {
 	chain := middleware.Chain(mux,
 		middleware.RequestID,
 		middleware.Recovery(s.logger),
-		middleware.Metrics,
+		middleware.NewHTTPMetrics(svc.registry).Metrics,
 		middleware.Logging(s.logger),
 		middleware.SecurityHeaders,
 		middleware.CORS(s.cfg.CORSOrigin),

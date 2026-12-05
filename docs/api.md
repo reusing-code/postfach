@@ -42,7 +42,7 @@ Rules and errors:
 | POST | `/accounts` | Create an IMAP account → `201 Account` |
 | GET | `/accounts/{id}` | `Account` |
 | PUT | `/accounts/{id}` | Update → `200 Account` |
-| DELETE | `/accounts/{id}` | Delete → `204` |
+| DELETE | `/accounts/{id}` | Delete → `204`; see below for what happens to its messages |
 | POST | `/accounts/test` | Log in with the entered connection → `200 {"ok": true}` or `422` with a connection code |
 | POST | `/accounts/folders` | List the folders of the entered connection → `200 {folders: [Folder]}` or `422` with a connection code |
 
@@ -71,6 +71,7 @@ Create/update body (IMAP accounts): `{name, enabled?, host, port?, security?, us
 - Violations: `400 invalid_input` with a message naming the rule.
 - An import account takes only `{name, enabled?}`; any other field is `409 not_imap`.
 - Another user's account, or an unknown ID, is `404 not_found`.
+- `DELETE` removes the account, its stored password and every location of its messages. Messages that no other account (IMAP or import) of the user still holds are deleted with their index rows and files; a file stays while any other message row (of any user) has the same content. Nothing else ever deletes archived mail.
 
 Connection body of `/accounts/test` and `/accounts/folders`: `{accountId?, host, port?, security?, username, password?}`. With `accountId` and no `password`, the stored password of that account is used, but only when `host`, `port`, `security` and `username` equal the stored ones; otherwise the answer is `400 password_required` and no connection is made (`404` for another user's account, `409 not_imap` for an import account). Without `accountId`, `password` is required. Each call has a 30 s overall timeout. TLS certificates are always verified.
 

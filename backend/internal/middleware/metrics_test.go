@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 func TestStatusRecorderFlushes(t *testing.T) {
@@ -28,6 +30,6 @@ func TestStreamingThroughLoggingAndMetrics(t *testing.T) {
 		if err := http.NewResponseController(w).Flush(); err != nil {
 			t.Errorf("Flush through the chain: %v", err)
 		}
-	}), Metrics, Logging(slog.New(slog.DiscardHandler)))
+	}), NewHTTPMetrics(prometheus.NewRegistry()).Metrics, Logging(slog.New(slog.DiscardHandler)))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 }

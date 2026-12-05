@@ -16,6 +16,7 @@ Go (version in `backend/go.mod`), Bun (version in `frontend/package.json` `engin
 - `task dev` — backend with live reload on :8080 and Vite on :5173 (proxying `/api`, `/healthz`, `/readyz`, `/metrics`)
 - `task ci` — everything CI runs: `go test ./...`, `golangci-lint run ./...`, `bun run lint`, `bun run test`, `bun run build`
 - `task build` — the Docker image `postfach`
+- `cd backend && go run ./cmd/postfach import-eml --user <email> --account-label <label> <dir>` — import a directory of `.eml` files into the dev data dir (needs `JWT_SECRET` and `ENCRYPTION_KEY` like `task dev`)
 
 ## Layout
 

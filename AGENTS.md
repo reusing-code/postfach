@@ -54,7 +54,9 @@ Postfach is a self-hosted personal email archive (a Mailstore Home replacement).
 
 ### Storage schema
 
-One SQLite database `DATA_DIR/postfach.db` (pure-Go driver, migrations at startup) plus content-addressed message files under `DATA_DIR/messages/`. Tables are documented in `backend/AGENTS.md` as they are added.
+One SQLite database `DATA_DIR/postfach.db` (pure-Go driver, migrations at startup) plus content-addressed message files under `DATA_DIR/messages/ab/cd/<sha256>.eml` (staged in `DATA_DIR/tmp/`). Tables, the dedup rules and the ingest design are documented in `backend/AGENTS.md`.
+
+Binding rules: a message's identity is the SHA-256 of its raw bytes, stored once per user however often it is seen; the `Message-ID` + `Date` + `From` duplicate rule applies only to `import-eml`; the archive only grows (only deleting a mailbox removes messages, and only those no other mailbox of the user holds).
 
 ### Frontend routes
 

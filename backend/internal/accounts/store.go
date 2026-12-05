@@ -14,14 +14,29 @@ import (
 	"github.com/reusing-code/postfach/backend/internal/imapx"
 )
 
+// MessageCleaner removes an account's messages when the account goes
+// (implemented by archive.Store; accounts does not import archive).
+type MessageCleaner interface {
+	// DeleteAccountMessages deletes, inside the delete transaction, the
+	// messages found only in the account and returns their hashes.
+	DeleteAccountMessages(ctx context.Context, tx *sql.Tx, userID, accountID string) ([]string, error)
+	// RemoveUnreferencedBlobs removes the files no message refers to any more.
+	RemoveUnreferencedBlobs(ctx context.Context, hashes []string) error
+}
+
 // Store keeps accounts; every method is scoped to one user, so another
 // user's account is db.ErrNotFound.
 type Store struct {
-	db  *sql.DB
-	key []byte
+	db      *sql.DB
+	key     []byte
+	cleaner MessageCleaner
 }
 
-func NewStore(sqlDB *sql.DB, key []byte) *Store { return &Store{db: sqlDB, key: key} }
+// NewStore builds the store; cleaner may be nil when no messages exist
+// (tests).
+func NewStore(sqlDB *sql.DB, key []byte, cleaner MessageCleaner) *Store {
+	return &Store{db: sqlDB, key: key, cleaner: cleaner}
+}
 
 const columns = "id, kind, name, enabled, host, port, security, username, password_enc, folders_json, created_at, updated_at"
 
@@ -154,16 +169,67 @@ func (s *Store) Update(ctx context.Context, userID, id string, in Input) (Accoun
 	return out, err
 }
 
-// Delete removes an account.
+// Delete removes an account with its credentials and locations (FK
+// cascade) and, in the same transaction, the messages no other account of
+// the user holds. Their files are removed after the commit when no message
+// of any user refers to them any more.
 func (s *Store) Delete(ctx context.Context, userID, id string) error {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM accounts WHERE user_id = ? AND id = ?", userID, id)
+	var hashes []string
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM accounts WHERE user_id = ? AND id = ?)", userID, id).Scan(&exists); err != nil {
+			return fmt.Errorf("deleting account: %w", err)
+		}
+		if !exists {
+			return db.ErrNotFound
+		}
+		if s.cleaner != nil {
+			var err error
+			if hashes, err = s.cleaner.DeleteAccountMessages(ctx, tx, userID, id); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM accounts WHERE user_id = ? AND id = ?", userID, id); err != nil {
+			return fmt.Errorf("deleting account: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("deleting account: %w", err)
+		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return db.ErrNotFound
+	if s.cleaner != nil && len(hashes) > 0 {
+		if err := s.cleaner.RemoveUnreferencedBlobs(ctx, hashes); err != nil {
+			return fmt.Errorf("removing message files: %w", err)
+		}
 	}
 	return nil
+}
+
+// FindOrCreateImport returns the user's import account with this label,
+// creating it on first use.
+func (s *Store) FindOrCreateImport(ctx context.Context, userID, label string) (Account, error) {
+	name, err := validName(label)
+	if err != nil {
+		return Account{}, err
+	}
+	var id string
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, "SELECT id FROM accounts WHERE user_id = ? AND kind = 'import' AND name = ? ORDER BY created_at, id LIMIT 1", userID, name).Scan(&id)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("finding import account: %w", err)
+		}
+		id = uuid.NewString()
+		now := time.Now().Unix()
+		_, err = tx.ExecContext(ctx, "INSERT INTO accounts (id, user_id, kind, name, created_at, updated_at) VALUES (?, ?, 'import', ?, ?, ?)", id, userID, name, now, now)
+		return err
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return s.Get(ctx, userID, id)
 }
 
 // Credentials returns the decrypted connection of an IMAP account. Errors

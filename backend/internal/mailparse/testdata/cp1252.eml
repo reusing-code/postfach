@@ -1,0 +1,10 @@
+From: office@example.com
+To: you@example.com
+Subject: Quotes
+Date: Mon, 03 Nov 2025 08:00:00 +0000
+Message-ID: <cp1252@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=windows-1252
+Content-Transfer-Encoding: 8bit
+
+He said “hello” – and left.

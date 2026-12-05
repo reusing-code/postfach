@@ -2,11 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reusing-code/postfach/backend/internal/config"
 )
@@ -32,13 +34,45 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 	}
 }
 
-func TestReadyzFailsWhenDataDirIsAFile(t *testing.T) {
+func TestReadyzFailsWhenDataDirIsNotWritable(t *testing.T) {
+	a := newTestApp(t)
+	tmp := filepath.Join(a.cfg.DataDir, "tmp")
+	if err := os.RemoveAll(tmp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmp, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, a.request(t, http.MethodGet, "/readyz", "", ""), http.StatusServiceUnavailable)
+}
+
+func TestStartupFailsWhenDataDirIsAFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "not-a-dir")
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := newTestApp(t, withConfig(func(c *config.Config) { c.DataDir = file }))
-	expectStatus(t, a.request(t, http.MethodGet, "/readyz", "", ""), http.StatusServiceUnavailable)
+	if _, err := New(config.Config{DataDir: file}, slog.New(slog.DiscardHandler), nil).buildApp(); err == nil {
+		t.Error("buildApp accepted a file as data dir")
+	}
+}
+
+func TestStartupRemovesStaleStagingFiles(t *testing.T) {
+	data := t.TempDir()
+	tmp := filepath.Join(data, "tmp")
+	os.MkdirAll(tmp, 0o700)
+	old, fresh := filepath.Join(tmp, "stage-old.eml"), filepath.Join(tmp, "stage-fresh.eml")
+	os.WriteFile(old, []byte("x"), 0o600)
+	os.WriteFile(fresh, []byte("x"), 0o600)
+	past := time.Now().Add(-25 * time.Hour)
+	os.Chtimes(old, past, past)
+
+	newTestApp(t, withConfig(func(c *config.Config) { c.DataDir = data }))
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Error("stale staging file kept")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Error("fresh staging file removed")
+	}
 }
 
 func TestSPAFallbackServesIndexWithCSP(t *testing.T) {

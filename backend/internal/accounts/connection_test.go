@@ -17,7 +17,7 @@ func TestUpdateKeepsPasswordOnlyForSameConnection(t *testing.T) {
 	if _, err := sqlDB.Exec("INSERT INTO users (id, email, password_hash, created_at) VALUES ('u1', 'u1@example.com', 'x', 0)"); err != nil {
 		t.Fatal(err)
 	}
-	s := NewStore(sqlDB, []byte("0123456789abcdef0123456789abcdef"))
+	s := NewStore(sqlDB, []byte("0123456789abcdef0123456789abcdef"), nil)
 	in := validInput()
 	if err := in.Validate(true); err != nil {
 		t.Fatal(err)

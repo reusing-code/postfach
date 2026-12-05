@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/emersion/go-imap/v2"
-	"github.com/google/uuid"
+	"github.com/reusing-code/postfach/backend/internal/accounts"
 	"github.com/reusing-code/postfach/backend/internal/config"
 	"github.com/reusing-code/postfach/backend/internal/cryptoutil"
 	"github.com/reusing-code/postfach/backend/internal/imapfake"
@@ -285,16 +285,14 @@ func TestAccountsAreIsolatedPerUser(t *testing.T) {
 	expectStatus(t, a.request(t, http.MethodGet, "/api/v1/accounts/"+acc.ID, tokenA, ""), http.StatusOK)
 }
 
-// insertImportAccount stands in for the import CLI, which creates the only
-// accounts of kind import.
+// insertImportAccount creates an import account the way the import CLI does.
 func insertImportAccount(t *testing.T, a *testApp, userID, name string) string {
 	t.Helper()
-	id := uuid.NewString()
-	_, err := a.db.Exec("INSERT INTO accounts (id, user_id, kind, name, created_at, updated_at) VALUES (?, ?, 'import', ?, 0, 0)", id, userID, name)
+	acc, err := accounts.NewStore(a.db, nil, nil).FindOrCreateImport(t.Context(), userID, name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id
+	return acc.ID
 }
 
 func TestImportAccountsHaveNoConnection(t *testing.T) {

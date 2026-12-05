@@ -1,0 +1,10 @@
+From: shop@example.fr
+To: you@example.com
+Subject: Prix
+Date: Mon, 03 Nov 2025 08:00:00 +0000
+Message-ID: <latin9@example.fr>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=ISO-8859-15
+Content-Transfer-Encoding: 8bit
+
+Total: 20 ¤

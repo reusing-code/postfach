@@ -84,7 +84,7 @@ func TestStoreScopesAndEncrypts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := NewStore(sqlDB, []byte("0123456789abcdef0123456789abcdef"))
+	s := NewStore(sqlDB, []byte("0123456789abcdef0123456789abcdef"), nil)
 	ctx := t.Context()
 
 	in := validInput()
@@ -109,9 +109,39 @@ func TestStoreScopesAndEncrypts(t *testing.T) {
 		t.Fatalf("Credentials = %+v, %v", p, err)
 	}
 
-	other := NewStore(sqlDB, []byte("fedcba9876543210fedcba9876543210"))
+	other := NewStore(sqlDB, []byte("fedcba9876543210fedcba9876543210"), nil)
 	_, err = other.Credentials(ctx, "u1", a.ID)
 	if !errors.Is(err, ErrUndecryptable) || strings.Contains(err.Error(), "secret") {
 		t.Errorf("wrong key: %v", err)
+	}
+}
+
+func TestFindOrCreateImport(t *testing.T) {
+	sqlDB, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "postfach.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	for _, u := range []string{"u1", "u2"} {
+		sqlDB.Exec("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, 'x', 0)", u, u+"@example.com")
+	}
+	s := NewStore(sqlDB, []byte("0123456789abcdef0123456789abcdef"), nil)
+	a, err := s.FindOrCreateImport(t.Context(), "u1", " Mailstore ")
+	if err != nil || a.Kind != KindImport || a.Name != "Mailstore" || a.HasPassword || !a.Enabled {
+		t.Fatalf("created = %+v, %v", a, err)
+	}
+	again, err := s.FindOrCreateImport(t.Context(), "u1", "Mailstore")
+	if err != nil || again.ID != a.ID {
+		t.Errorf("second call = %+v, %v", again, err)
+	}
+	other, _ := s.FindOrCreateImport(t.Context(), "u2", "Mailstore")
+	if other.ID == a.ID {
+		t.Error("another user reuses the account")
+	}
+	if _, err := s.FindOrCreateImport(t.Context(), "u1", " "); err == nil {
+		t.Error("empty label accepted")
+	}
+	if _, err := s.Credentials(t.Context(), "u1", a.ID); !errors.Is(err, ErrNotIMAP) {
+		t.Errorf("Credentials of an import account = %v", err)
 	}
 }

@@ -1,0 +1,19 @@
+From: a@example.com
+To: b@example.com
+Subject: Foto
+Date: Mon, 03 Nov 2025 08:00:00 +0000
+Message-ID: <rfc2047@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="B"
+
+--B
+Content-Type: text/plain
+
+see attachment
+--B
+Content-Type: image/jpeg; name="=?UTF-8?B?U3RyYcOfZS5qcGc=?="
+Content-Disposition: attachment; filename="=?UTF-8?B?U3RyYcOfZS5qcGc=?="
+Content-Transfer-Encoding: base64
+
+/9j/4AAQ
+--B--

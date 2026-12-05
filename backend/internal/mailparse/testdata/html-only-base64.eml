@@ -1,0 +1,13 @@
+From: news@example.com
+To: you@example.com
+Subject: Newsletter
+Date: Mon, 03 Nov 2025 08:00:00 +0000
+Message-ID: <html@example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGhlYWQ+PHN0eWxlPnB7Y29sb3I6cmVkfTwvc3R5bGU+PHRpdGxlPlQ8L3RpdGxlPjwv
+aGVhZD48Ym9keT48cD5OZXdzbGV0dGVyICZhbXA7IEFuZ2Vib3RlPC9wPjxkaXY+WndlaXRlJm5i
+c3A7WmVpbGU8YnI+ZHJpdHRlPC9kaXY+PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PjwvYm9keT48
+L2h0bWw+

@@ -1,0 +1,31 @@
+From: billing@example.com
+To: you@example.com
+Subject: Rechnung 2025-11
+Date: Mon, 03 Nov 2025 08:00:00 +0000
+Message-ID: <mixed@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="MIX"
+
+--MIX
+Content-Type: multipart/alternative; boundary="ALT"
+
+--ALT
+Content-Type: text/plain; charset=utf-8
+
+Anbei die Rechnung.
+--ALT
+Content-Type: text/html; charset=utf-8
+
+<p>Anbei die Rechnung.</p>
+--ALT--
+--MIX
+Content-Type: application/pdf; name="rechnung.pdf"
+Content-Disposition: attachment; filename="rechnung.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQgZmFrZSBwZGYgY29udGVudCAlUERGLTEuNCBmYWtlIHBkZiBjb250ZW50ICVQREYt
+MS40IGZha2UgcGRmIGNvbnRlbnQgJVBERi0xLjQgZmFrZSBwZGYgY29udGVudCAlUERGLTEuNCBm
+YWtlIHBkZiBjb250ZW50ICVQREYtMS40IGZha2UgcGRmIGNvbnRlbnQgJVBERi0xLjQgZmFrZSBw
+ZGYgY29udGVudCAlUERGLTEuNCBmYWtlIHBkZiBjb250ZW50ICVQREYtMS40IGZha2UgcGRmIGNv
+bnRlbnQgJVBERi0xLjQgZmFrZSBwZGYgY29udGVudCA=
+--MIX--

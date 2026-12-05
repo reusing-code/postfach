@@ -22,11 +22,42 @@ All settings are environment variables, validated at startup. An invalid value s
 | `AUTH_RATE_WINDOW` | `1m` | Window of the rate limit (Go duration, positive) |
 | `TRUST_PROXY` | `false` | Take the client IP from `X-Real-IP` / `X-Forwarded-For`. Only enable behind a reverse proxy that sets these headers |
 
+## Data directory
+
+Everything Postfach keeps lives in `DATA_DIR` (`/app/data` in the container):
+
+- `postfach.db` (with `postfach.db-wal` and `postfach.db-shm`): SQLite database with users, mailboxes, message metadata, locations and the full-text index.
+- `messages/ab/cd/<sha256>.eml`: every stored message once, as its original bytes, named by the SHA-256 of its content.
+- `tmp/`: staging files of messages being written. Files older than 24 hours are removed at startup.
+
+The server refuses to start when `DATA_DIR` cannot be created or written.
+
+## Importing a Mailstore Home archive
+
+Postfach can take over the archive of Mailstore Home through its EML export:
+
+1. In Mailstore Home choose **Export Email to → Directory in the File System (EML format)** and export the archive (keep the folder structure).
+2. Mount the export directory read-only into the container, e.g. in `compose.yml`: `- ./mailstore-export:/import:ro`, and recreate the container.
+3. Run the import as the user who should own the mail (the account you sign in with):
+
+   ```sh
+   docker exec postfach /app/postfach import-eml --user you@example.com --account-label "Mailstore" /import
+   ```
+
+What it does:
+
+- It reads the same configuration as the server and can run while the server is running.
+- It walks the directory recursively and imports every `*.eml` file (any case); other files and symbolic links are ignored. Files larger than 100 MiB are skipped.
+- The messages go into a mailbox of kind "Import" named after `--account-label`; a later run with the same label adds to it. The directory structure becomes the folders (files directly in the directory are in folder `/`).
+- A message whose bytes are already archived (from IMAP or an earlier import) is not stored again. In addition, for imports only, a file whose `Message-ID`, `Date` and `From` address all equal a stored message counts as a duplicate, because exports may re-encode a message. A re-encoded copy whose `Message-ID`, `Date` or `From` differ from its IMAP copy is kept as a separate message.
+- Running it again with the same directory stores nothing new.
+- It prints progress every 500 files and a summary (`files`, `stored`, `duplicates`, `skipped`, `failed`); only the paths of failed files are printed, never message headers or contents. Exit code: `0` when the import ran (even with failed files), `1` when it could not start (unknown user, missing or unreadable directory) or was interrupted, `2` for wrong arguments.
+
 ## Health and metrics
 
 - `GET /healthz` — the process is up.
 - `GET /readyz` — the database answers and the data directory is writable.
-- `GET /metrics` — Prometheus metrics.
+- `GET /metrics` — Prometheus metrics: HTTP requests (`http_requests_total`, `http_request_duration_seconds`, `http_active_requests`, labelled by method, route pattern and status), Go and process metrics, and `postfach_archive_messages` (stored messages of all users).
 
 ## Secrets
 
