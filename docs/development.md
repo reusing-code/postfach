@@ -38,7 +38,7 @@ There is no IMAP server in the dev setup. Point a mailbox at a real test account
 ## Layout
 
 - `backend/cmd/postfach`: the binary: `serve` (default) and `import-eml`.
-- `backend/internal/`: `config`, `server` (wiring, routes, SPA, shutdown), `middleware`, `httputil`, `db` (SQLite and migrations), `auth`, `cryptoutil`, `accounts`, `imapx` (IMAP client), `imapfake` (fake IMAP server for tests), `blobstore` (message files), `mailparse` (MIME), `archive` (ingest, dedup, search), `importer`, `backup` (engine, manager, scheduler, runs), `render` (HTML sanitiser), `messages` (search and message HTTP handlers), `version`. `backend/AGENTS.md` describes each package, the schema and the designs.
+- `backend/internal/`: `config`, `server` (wiring, routes, SPA, shutdown), `middleware`, `httputil`, `db` (SQLite and migrations), `auth`, `cryptoutil`, `accounts`, `imapx` (IMAP client; read-only `Session` for backups and triage reads, a separate `WriteSession` for triage), `imapfake` (fake IMAP server for tests), `blobstore` (message files), `mailparse` (MIME), `archive` (ingest, dedup, search), `importer`, `backup` (engine, manager, scheduler, runs), `render` (HTML sanitiser), `messages` (search and message HTTP handlers), `version`. `backend/AGENTS.md` describes each package, the schema and the designs.
 - `frontend/src/`: `routes/` (one file per page), `components/`, `hooks/`, `lib/`, `types/`, `i18n/`, `test/`. `frontend/AGENTS.md` describes them and the frontend conventions.
 - `docs/`: this guide, [self-hosting](self-hosting.md) and the [API reference](api.md).
 
