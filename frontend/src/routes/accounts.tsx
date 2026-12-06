@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { DatabaseBackup, History, Pencil, Plus, Trash2 } from "lucide-react"
+import { DatabaseBackup, Download, History, Pencil, Plus, Trash2 } from "lucide-react"
 import { AccountDialog } from "@/components/account-dialog"
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog"
 import { RunCounters } from "@/components/run-counters"
@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAccounts, useCreateAccount, useDeleteAccount, useUpdateAccount } from "@/hooks/use-accounts"
+import { useExport } from "@/hooks/use-export"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { isBusy, useRunFinishedToast, useStartBackup, useStartBackupAll } from "@/hooks/use-runs"
 import { formatDateTime } from "@/lib/format"
@@ -262,8 +263,19 @@ function BackupStatusView({ account }: { account: Account }) {
 
 function RowActions({ account, onEdit, onDelete }: { account: Account; onEdit: (a: Account) => void; onDelete: (a: Account) => void }) {
   const { t } = useTranslation()
+  const startExport = useExport()
   return (
     <div className="flex justify-end gap-1">
+      <Button
+        variant="ghost"
+        size="icon"
+        disabled={startExport.isPending}
+        onClick={() => startExport.mutate(account.id)}
+        aria-label={t("export.mailboxNamed", { name: account.name })}
+        title={t("export.mailboxNamed", { name: account.name })}
+      >
+        <Download className="h-4 w-4" />
+      </Button>
       <Button variant="ghost" size="icon" onClick={() => onEdit(account)} aria-label={t("accounts.editNamed", { name: account.name })}>
         <Pencil className="h-4 w-4" />
       </Button>

@@ -38,6 +38,13 @@
     "newPassword": "New Password",
     "passwordChanged": "Password changed."
   },
+  "export": {
+    "title": "Download archive",
+    "description": "All mail of every mailbox as one .tar.gz file: each message once as an .eml file, sorted by mailbox and folder, plus a manifest.json listing every place a message was seen. The file is created while it downloads, so a large archive takes a while. Restore it with the import-eml command.",
+    "download": "Download archive",
+    "mailboxNamed": "Download {{name}} as archive",
+    "started": "Download started. Your browser saves the file."
+  },
   "common": {
     "loading": "Loading...",
     "error": "Something went wrong.",
@@ -83,7 +90,9 @@
     "query_too_long": "The search text is too long.",
     "invalid_query": "The search could not be read.",
     "password_required": "The stored password is only used for the stored server, port, security and username. Enter the password.",
-    "no_folders": "No folder is selected for this mailbox."
+    "no_folders": "No folder is selected for this mailbox.",
+    "export_running": "An export is already running. Wait until its download has finished.",
+    "ticket_invalid": "The download link has expired. Start the download again."
   },
   "accounts": {
     "create": "Add mailbox",

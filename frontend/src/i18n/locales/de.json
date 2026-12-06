@@ -38,6 +38,13 @@
     "newPassword": "Neues Passwort",
     "passwordChanged": "Passwort geändert."
   },
+  "export": {
+    "title": "Archiv herunterladen",
+    "description": "Alle Mails aller Postfächer als eine .tar.gz-Datei: jede Nachricht einmal als .eml-Datei, sortiert nach Postfach und Ordner, dazu eine manifest.json mit allen Orten, an denen eine Nachricht gesehen wurde. Die Datei entsteht während des Downloads, ein großes Archiv dauert also etwas. Wiederherstellen lässt sie sich mit dem Befehl import-eml.",
+    "download": "Archiv herunterladen",
+    "mailboxNamed": "{{name}} als Archiv herunterladen",
+    "started": "Download gestartet. Dein Browser speichert die Datei."
+  },
   "common": {
     "loading": "Wird geladen …",
     "error": "Etwas ist schiefgelaufen.",
@@ -83,7 +90,9 @@
     "query_too_long": "Der Suchtext ist zu lang.",
     "invalid_query": "Die Suche konnte nicht gelesen werden.",
     "password_required": "Das gespeicherte Passwort wird nur für den gespeicherten Server, Port, Sicherheit und Benutzernamen verwendet. Gib das Passwort ein.",
-    "no_folders": "Für dieses Postfach ist kein Ordner ausgewählt."
+    "no_folders": "Für dieses Postfach ist kein Ordner ausgewählt.",
+    "export_running": "Es läuft bereits ein Export. Warte, bis sein Download fertig ist.",
+    "ticket_invalid": "Der Download-Link ist abgelaufen. Starte den Download noch einmal."
   },
   "accounts": {
     "create": "Postfach hinzufügen",

@@ -11,6 +11,7 @@ Postfach is a self-hosted, web-based archive for your personal email. It backs u
 - **Full-text search** over subject, people, body text and attachment names, with filters for mailbox, folder, date and attachments. Accents are ignored (`muller` finds `Müller`).
 - **Safe message view:** HTML mail is sanitised and shown in a sandbox, remote images are blocked until you allow them per message, attachments are always downloads, and the original `.eml` is one click away.
 - **Mailstore Home import** of an EML export, with the same deduplication.
+- **Export** of the whole archive or one mailbox as a `.tar.gz` of `.eml` files with a manifest, as a second copy that needs no Postfach to read.
 - **Backups on demand** ("Back up now", "Back up all") or on a schedule, with a run history.
 - English and German UI. Logs contain IDs, counts and error codes, never mail content or credentials.
 
@@ -31,7 +32,7 @@ Open http://localhost:8080, create your account (sign-up closes after the first 
 
 ## Documentation
 
-- [Self-hosting](docs/self-hosting.md): configuration, reverse proxy, Gmail, importing from Mailstore Home, backing up Postfach, metrics
+- [Self-hosting](docs/self-hosting.md): configuration, reverse proxy, Gmail, importing from Mailstore Home, backing up and exporting, metrics
 - [REST API](docs/api.md)
 - [Development](docs/development.md)
 - [Publishing a release](docs/releases.md)

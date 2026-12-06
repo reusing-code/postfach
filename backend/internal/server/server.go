@@ -24,6 +24,7 @@ import (
 	"github.com/reusing-code/postfach/backend/internal/backup"
 	"github.com/reusing-code/postfach/backend/internal/blobstore"
 	"github.com/reusing-code/postfach/backend/internal/config"
+	"github.com/reusing-code/postfach/backend/internal/export"
 	"github.com/reusing-code/postfach/backend/internal/httputil"
 	"github.com/reusing-code/postfach/backend/internal/imapx"
 	"github.com/reusing-code/postfach/backend/internal/messages"
@@ -195,6 +196,9 @@ func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	apiMux.HandleFunc("PUT /api/v1/accounts/{id}", accountsHandler.Update)
 	apiMux.HandleFunc("DELETE /api/v1/accounts/{id}", accountsHandler.Delete)
 
+	exportHandler := export.NewHandler(s.db, svc.blobs, export.NewTickets(nil), s.logger)
+	apiMux.HandleFunc("POST /api/v1/export/tickets", exportHandler.CreateTicket)
+
 	protectedAPI := middleware.Auth(jwtSecret,
 		middleware.WithTokenVersions(authStore),
 		middleware.WithAuthLogger(s.logger),
@@ -213,6 +217,9 @@ func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	mux.Handle("POST /api/v1/auth/register", authRateLimit(http.HandlerFunc(authHandler.Register)))
 	mux.Handle("POST /api/v1/auth/login", authRateLimit(http.HandlerFunc(authHandler.Login)))
 	mux.HandleFunc("GET /api/v1/auth/config", authHandler.Config)
+	// Public: the single-use ticket from POST /export/tickets is the
+	// credential, so the browser can download without a bearer token.
+	mux.HandleFunc("GET /api/v1/export/download", exportHandler.Download)
 	mux.Handle("/api/v1/", protectedAPI)
 
 	if s.cfg.StaticDir != "" {

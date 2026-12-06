@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { screen, waitFor, within } from "@testing-library/react"
 import { AccountsPage } from "@/routes/accounts"
 import { apiError, mockApi } from "@/test/api-mock"
@@ -121,6 +121,24 @@ describe("AccountsPage", () => {
       .slice(1)
       .map((row) => within(row).getAllByRole("cell")[0].textContent)
     expect(names.map((n) => n?.replace(/Import|Disabled/g, ""))).toEqual(["Private", "Work", "Off", "Mailstore"])
+  })
+
+  it("downloads one mailbox, imports included, as an archive", async () => {
+    const api = mockApi({
+      "GET /accounts": { items: [imapAccount, importAccount] },
+      "POST /export/tickets": { ticket: "tk", expiresAt: "" },
+    })
+    const hrefs: string[] = []
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      hrefs.push(this.getAttribute("href") ?? "")
+    })
+    onTestFinished(() => click.mockRestore())
+    const { user } = renderWithRouter(<AccountsPage />)
+
+    await user.click((await screen.findAllByRole("button", { name: "Download Mailstore as archive" }))[0])
+
+    await waitFor(() => expect(hrefs).toEqual(["/api/v1/export/download?ticket=tk"]))
+    expect(api.callsTo("POST", "/export/tickets")[0].body).toEqual({ accountId: "acc-2" })
   })
 
   it("translates a refused start", async () => {

@@ -2,11 +2,11 @@
 
 Paths in the tables are relative to `/api/v1` unless they start with `/api/version` or a root path. Requests and responses are JSON (downloads excepted); times are RFC 3339 in UTC, IDs of users, mailboxes and runs are UUIDs, message IDs are integers.
 
-Protected routes need `Authorization: Bearer <token>` (a login JWT). Every `/api/v1/*` route except `/auth/register`, `/auth/login` and `/auth/config` is protected; without a valid token it answers `401 {"error":"unauthorized"}`. A token is refused when it is expired, signed with another secret, belongs to a deleted user, or was issued before the user's last password change. Another user's objects are always `404 not_found`, never `403`.
+Protected routes need `Authorization: Bearer <token>` (a login JWT). Every `/api/v1/*` route except `/auth/register`, `/auth/login`, `/auth/config` and `/export/download` (which takes a single-use ticket instead) is protected; without a valid token it answers `401 {"error":"unauthorized"}`. A token is refused when it is expired, signed with another secret, belongs to a deleted user, or was issued before the user's last password change. Another user's objects are always `404 not_found`, never `403`.
 
 ## Errors
 
-Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stable and meant for programs (the web UI translates it); `error` is an English message that never contains credentials, mail content or IMAP server text. A few errors have no `code`: `401 {"error":"unauthorized"}`, `400 {"error":"invalid request body"}` (malformed JSON, unknown fields, wrong types) and `400` for a malformed UUID in the path (`invalid account id`, `invalid run id`).
+Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stable and meant for programs (the web UI translates it); `error` is an English message that never contains credentials, mail content or IMAP server text. A few errors have no `code`: `401 {"error":"unauthorized"}`, `400 {"error":"invalid request body"}` (malformed JSON, unknown fields, wrong types) and `400` for a malformed UUID in the path (`invalid account id`, `invalid run id`) or in the export ticket body (`invalid account id`).
 
 | Code | Status | Where |
 |------|--------|-------|
@@ -22,7 +22,9 @@ Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stab
 | `not_imap` | 409 | Connection change, connection test, folder list or backup of an import mailbox |
 | `backup_running` | 409 | Starting a backup or deleting a mailbox while its backup is queued or running |
 | `account_disabled` | 409 | Starting a backup of a disabled mailbox |
+| `export_running` | 409 | An export ticket or download while an export of the user is still running |
 | `conflict` | 409 | Another conflicting write |
+| `ticket_invalid` | 410 | Export download with an unknown, used or expired ticket |
 | `body_too_large` | 413 | JSON body over 1 MiB |
 | `auth_failed`, `connect_failed`, `tls_failed`, `timeout`, `protocol_error`, `credentials_unreadable` | 422 | Connection test and folder list, see [Mailbox accounts](#mailbox-accounts) |
 | `rate_limited` | 429 | Login or sign-up over the per-IP budget (with `Retry-After`) |
@@ -210,3 +212,22 @@ Errors: `400 invalid_query` for a malformed parameter, `400 query_too_long` for 
 Downloads (`/attachments/{partId}`, `/raw`) are always `Content-Disposition: attachment` with a sanitised file name (no path, quotes or control characters, at most 150 bytes; `attachment-<partId>` or `message-<id>.eml` as fallback), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` and `Cache-Control: private, no-store`. The content type is the part's own, except types a browser could render or run (HTML, XHTML, SVG and other XML, JavaScript, `message/rfc822`, unparseable types), which are sent as `application/octet-stream`. `/raw` is `message/rfc822`. Both need the bearer token like every route; clients fetch them and save the response, they never put a token into a URL.
 
 Errors: `400 invalid_input` (malformed ID or part ID), `404 not_found` (unknown or another user's message, unknown part), `500 blob_corrupt` (the stored file does not match its hash) or `500 blob_missing`; error bodies never contain message content.
+
+## Export
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/export/tickets` | `{accountId?}` → `201 {ticket, expiresAt}`: a download ticket for the whole archive, or for one mailbox |
+| GET | `/export/download?ticket=…` | Public (the ticket is the credential). The archive as a streamed `.tar.gz` |
+
+The ticket lets the browser download with an ordinary link, through its own download manager, without a bearer token in the URL. It is 32 random bytes (base64url), single-use, valid for 60 s, bound to the user and the scope, and held in memory only (a restart invalidates it). A user has at most one open ticket; a new one replaces the previous. The access log records the path without the query string, so tickets never reach the logs.
+
+Ticket errors: `400 {"error":"invalid account id"}` (malformed `accountId`), `404 not_found` (unknown or another user's mailbox), `409 export_running` (an export of this user is still downloading; one at a time). Download errors, before any byte of the archive: `410 ticket_invalid` (unknown, used or expired ticket), `409 export_running`, `404 not_found` (the mailbox was deleted since the ticket was issued).
+
+The download is `200` with `Content-Type: application/gzip`, `Content-Disposition: attachment; filename=postfach-<date>.tar.gz` (`postfach-<mailbox>-<date>.tar.gz` for one mailbox), `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `X-Accel-Buffering: no` and no `Content-Length`. Every entry is a regular file below one root directory named like the file:
+
+- `manifest.json`, the first entry: `{format: "postfach-export", version: 1, createdAt, scope: "all" | "mailbox", mailboxes: [{id, name, kind, directory}], messages: [{path, sha256, size, date, locations: [{mailboxId, folder, uidValidity?, uid?, fileName?}]}]}`, one mailbox and one message per line. `path` is relative to the root directory; `locations` are all places the message was seen in the scope, oldest first.
+- `<directory>/<folder…>/<file>.eml` per message, once, at its first location in the scope: the folder split on `/` into directories; the file named `<YYYY-MM-DD>_<id>.eml` (message date, message ID) for IMAP locations or after the imported file. Every path element has control characters removed, `<>:"/\|?*` replaced by `_`, no trailing dots or spaces, no Windows device names (`CON`, `NUL`, …), is never empty, `.` or `..`, and directories never end in `.eml`. Paths are unique ignoring case; a clash gets `_<id>` before `.eml` (or `_mailbox` for a mailbox directory). The tar modification time is the message date.
+- `ERRORS.txt`, the last entry, only when a message file was missing (`missing`), did not match its hash (`corrupt`) or could not be read (`unreadable`): one line `code<TAB>sha256<TAB>path` per message left out. The manifest still lists these messages.
+
+The message list is read once when the download starts. An error after the first byte (disk or database) ends the stream, which leaves a truncated archive that `tar` and `gzip` report as damaged.

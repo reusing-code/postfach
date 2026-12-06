@@ -127,6 +127,23 @@ export function filenameFrom(disposition: string): string | undefined {
   return /filename=([^;\s]+)/.exec(disposition)?.[1]
 }
 
+// apiUrl is the URL of an API path, for links the browser follows itself.
+export function apiUrl(path: string): string {
+  return `${BASE}${path}`
+}
+
+// saveFromUrl lets the browser download url itself, streamed to disk by its
+// download manager instead of held in memory; the server names the file. A
+// failed request shows as a failed download, not as a page.
+export function saveFromUrl(url: string): void {
+  const link = document.createElement("a")
+  link.href = url
+  link.download = ""
+  document.body.append(link)
+  link.click()
+  link.remove()
+}
+
 // download fetches path with the session's token (never a token in a URL)
 // and saves the response as a file.
 export async function download(path: string, fallbackFilename: string): Promise<void> {

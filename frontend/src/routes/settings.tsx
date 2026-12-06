@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
+import { Download } from "lucide-react"
+import { useExport } from "@/hooks/use-export"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { useChangePassword } from "@/hooks/use-settings"
 import { errorMessage } from "@/lib/error-codes"
@@ -16,8 +18,28 @@ export function SettingsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">{t("nav.settings")}</h1>
+      <ExportCard />
       <PasswordSettingsCard />
     </div>
+  )
+}
+
+function ExportCard() {
+  const { t } = useTranslation()
+  const startExport = useExport()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("export.title")}</CardTitle>
+        <CardDescription>{t("export.description")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button variant="outline" disabled={startExport.isPending} onClick={() => startExport.mutate(undefined)}>
+          <Download className="h-4 w-4" />
+          {t("export.download")}
+        </Button>
+      </CardContent>
+    </Card>
   )
 }
 

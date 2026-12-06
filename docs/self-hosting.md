@@ -168,7 +168,28 @@ docker run --rm -v <project>_app-data:/data:ro -v "$PWD":/backup alpine tar czf 
 docker compose start
 ```
 
-(`docker volume ls` shows the volume's real name.) Without stopping, take the database with SQLite's online backup (`sqlite3 postfach.db ".backup /backup/postfach.db"`) and then copy `messages/`; copying `messages/` after the database is safe because message files are only added, and a file without a database row is harmless. Postfach has no built-in backup of itself.
+(`docker volume ls` shows the volume's real name.) Without stopping, take the database with SQLite's online backup (`sqlite3 postfach.db ".backup /backup/postfach.db"`) and then copy `messages/`; copying `messages/` after the database is safe because message files are only added, and a file without a database row is harmless. Postfach has no built-in backup of its data directory; the export below is a copy of the mail only.
+
+### Exporting the archive
+
+**Settings → Download archive** downloads all mail of the signed-in user as one `.tar.gz`; the download button of a mailbox under **Mailboxes** exports only that mailbox. It is a second, self-contained copy of the mail that needs neither Postfach nor its database to read:
+
+```
+postfach-2026-12-06/
+  manifest.json
+  Private/INBOX/2025-11-03_42.eml
+  Private/[Gmail]/All Mail/2025-11-04_43.eml
+  Mailstore/Archiv/2020/a.eml
+  ERRORS.txt                       (only when files could not be read)
+```
+
+- **Each message once**, as its original bytes, under the mailbox and folder where it was seen first (`/` in folder names makes subdirectories). IMAP messages are named `<date>_<id>.eml`, imported ones keep their file name. Names are made safe for Linux, macOS and Windows (no `..`, control or reserved characters, unique ignoring case), so a name may differ from the folder's real one.
+- **`manifest.json`** (the first file) lists the mailboxes (`id`, `name`, `kind`, `directory`) and, one per line, every message with its `path`, `sha256`, `size`, `date` and all its `locations` (mailbox, folder, UID or file name), including the ones that are not reflected in the directory tree. A single-mailbox export lists only that mailbox's locations.
+- **Checked:** every file is verified against its SHA-256 before it is added. A missing or damaged file is left out and listed in `ERRORS.txt` (code, SHA-256, path); the export goes on.
+- **Streamed:** the archive is built while it downloads, straight from `messages/`. Nothing is written to disk and nothing needs cleaning up, but the size is unknown in advance and an interrupted download starts again from the beginning. Messages stored by a backup after the download started are not in it. Each user can run one export at a time.
+- **Restore:** unpack it and import a mailbox directory with `import-eml` (see above), e.g. `import-eml --user you@example.com --account-label "Private" postfach-2026-12-06/Private`. The folders come back from the directory tree; extra locations from the manifest are not restored.
+
+The browser starts the download with a link that holds a single-use ticket (valid 60 s, never the session token; tickets are lost on a restart). Behind nginx the response is not buffered (`X-Accel-Buffering: no`); a long download needs no special timeout because data keeps flowing.
 
 Database writes are committed with SQLite's `synchronous=NORMAL` in WAL mode: a crash of the process loses nothing committed, a power loss may roll back the last few messages, which the next backup run fetches again.
 
