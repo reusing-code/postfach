@@ -84,6 +84,10 @@ Rules and errors:
   "host": "imap.example.com", "port": 993, "security": "tls", "username": "max@example.com",
   "hasPassword": true,
   "folders": [{"name": "archive", "includeSubfolders": true}, {"name": "Sent", "includeSubfolders": false}],
+  "triage": {
+    "paperlessFolder": "Paperless", "kontorFolders": [{"id": "0a1b2c3d", "label": "Kontor", "folder": "Kontor/Inbox"}],
+    "archivePattern": "archive/{year}", "trashFolder": ""
+  },
   "createdAt": "2026-12-05T10:00:00Z", "updatedAt": "2026-12-05T10:00:00Z"
 }
 ```
@@ -92,14 +96,17 @@ Rules and errors:
 
 `kind` is `imap`, or `import` for archives created by the `import-eml` command (no connection fields: `host` and `username` are empty, `port` is 0, `security` is `""`). The password is never returned; `hasPassword` says whether one is stored. Folder names are UTF-8 (IMAP modified UTF-7 is handled on the wire).
 
-Create/update body (IMAP accounts): `{name, enabled?, host, port?, security?, username, password?, folders?}`.
+`triage` holds the per-mailbox settings of inbox triage and is present for IMAP accounts only (absent for imports). A mailbox without settings reports empty folders and the default `archivePattern`.
+
+Create/update body (IMAP accounts): `{name, enabled?, host, port?, security?, username, password?, folders?, triage?}`.
 
 - `name` 1..100 characters (trimmed); `host` a host name or IP address without scheme, path or spaces (≤ 253 bytes); `port` 1..65535, default 993; `security` `tls` (default, implicit TLS), `starttls` or `none` (unencrypted); `username` 1..320 bytes.
 - `password` is required on create (≤ 1024 bytes, no line breaks). On update, a missing or empty `password` keeps the stored one.
 - The stored password is reused only while `host` (compared case-insensitively), `port`, `security` and `username` stay as stored. An update that changes any of them without a `password` is `400 password_required` and changes nothing; this keeps a stolen session token from sending the stored password to another server or over a weaker connection.
 - `folders`: at most 200 selections, names 1..1024 bytes without control characters; duplicates are merged. `includeSubfolders` also selects every folder below it, by the server's hierarchy delimiter.
+- `triage`: `{paperlessFolder, kontorFolders: [{id?, label, folder}], archivePattern, trashFolder}`. Folders are 0..1024 bytes without control characters and never `INBOX`; an empty folder means "not configured". At most 10 Kontor targets with unique labels (1..50 characters, compared case-insensitively); no two targets share a folder. `id` is assigned by the server (8 hex characters); send the ID back to keep it, leave it out for a new target. `archivePattern` (≤ 255 bytes, empty = `archive/{year}`) may use `{year}` as its only placeholder and must give a valid folder name. `trashFolder` overrides the Trash folder detected by its special-use attribute. A missing `triage` on update keeps the stored settings, unless host, port or username change: then the settings are reset to the defaults (the folders belong to another server). A missing `triage` on create means the defaults.
 - `enabled` defaults to `true` on create and keeps its value on update when missing.
-- PUT replaces the connection fields and the folder list.
+- PUT replaces the connection fields and the folder list (and the triage settings when `triage` is given).
 - Violations: `400 invalid_input` with a message naming the rule.
 - An import account takes only `{name, enabled?}`; any other field is `409 not_imap`.
 - Another user's account, or an unknown ID, is `404 not_found`.

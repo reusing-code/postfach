@@ -38,7 +38,7 @@ func NewStore(sqlDB *sql.DB, key []byte, cleaner MessageCleaner) *Store {
 	return &Store{db: sqlDB, key: key, cleaner: cleaner}
 }
 
-const columns = "id, kind, name, enabled, host, port, security, username, password_enc, folders_json, created_at, updated_at"
+const columns = "id, kind, name, enabled, host, port, security, username, password_enc, folders_json, triage_json, created_at, updated_at"
 
 type scanner interface{ Scan(...any) error }
 
@@ -47,7 +47,7 @@ func scan(row scanner) (Account, error) {
 	var foldersJSON string
 	var created, updated int64
 	err := row.Scan(&a.ID, &a.Kind, &a.Name, &a.Enabled, &a.Host, &a.Port, &a.Security, &a.Username,
-		&a.passwordEnc, &foldersJSON, &created, &updated)
+		&a.passwordEnc, &foldersJSON, &a.triageJSON, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Account{}, db.ErrNotFound
 	}
@@ -59,6 +59,14 @@ func scan(row scanner) (Account, error) {
 	}
 	if a.Folders == nil {
 		a.Folders = []imapx.Selection{}
+	}
+	if a.Kind == KindIMAP {
+		var t TriageConfig
+		if err := json.Unmarshal([]byte(a.triageJSON), &t); err != nil {
+			return Account{}, fmt.Errorf("decoding triage settings of account %s: %w", a.ID, err)
+		}
+		t = t.withDefaults()
+		a.Triage = &t
 	}
 	a.HasPassword = a.passwordEnc != ""
 	a.CreatedAt = time.Unix(created, 0).UTC()
@@ -95,6 +103,18 @@ func (s *Store) encrypt(password string) (string, error) {
 	return enc, nil
 }
 
+// marshalTriage returns the stored form: "{}" (defaults) for nil.
+func marshalTriage(t *TriageConfig) (string, error) {
+	if t == nil {
+		return "{}", nil
+	}
+	b, err := json.Marshal(t)
+	if err != nil {
+		return "", fmt.Errorf("encoding triage settings: %w", err)
+	}
+	return string(b), nil
+}
+
 // Create stores a new IMAP account from a validated input.
 func (s *Store) Create(ctx context.Context, userID string, in Input) (Account, error) {
 	enc, err := s.encrypt(*in.Password)
@@ -105,12 +125,16 @@ func (s *Store) Create(ctx context.Context, userID string, in Input) (Account, e
 	if err != nil {
 		return Account{}, err
 	}
+	triage, err := marshalTriage(in.Triage)
+	if err != nil {
+		return Account{}, err
+	}
 	enabled := in.Enabled == nil || *in.Enabled
 	now := time.Now().Unix()
 	id := uuid.NewString()
 	_, err = s.db.ExecContext(ctx,
-		"INSERT INTO accounts (id, user_id, kind, name, enabled, host, port, security, username, password_enc, folders_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		id, userID, KindIMAP, in.Name, enabled, in.Host, in.Port, in.Security, in.Username, enc, string(folders), now, now)
+		"INSERT INTO accounts (id, user_id, kind, name, enabled, host, port, security, username, password_enc, folders_json, triage_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		id, userID, KindIMAP, in.Name, enabled, in.Host, in.Port, in.Security, in.Username, enc, string(folders), triage, now, now)
 	if err != nil {
 		return Account{}, fmt.Errorf("creating account: %w", err)
 	}
@@ -157,9 +181,19 @@ func (s *Store) Update(ctx context.Context, userID, id string, in Input) (Accoun
 		if err != nil {
 			return err
 		}
+		triage := cur.triageJSON
+		if in.Triage != nil {
+			if triage, err = marshalTriage(in.Triage); err != nil {
+				return err
+			}
+		}
 		// Another server or user is another mailbox: its UIDs mean nothing
-		// to the stored sync state (messages and their locations stay).
+		// to the stored sync state (messages and their locations stay), and
+		// its folders are not the configured triage folders.
 		if !sameHost(cur.Host, in.Host) || cur.Port != in.Port || cur.Username != in.Username {
+			if in.Triage == nil {
+				triage = "{}"
+			}
 			for _, table := range []string{"folder_state", "sync_failures"} {
 				if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE account_id = ?", id); err != nil {
 					return err
@@ -167,8 +201,8 @@ func (s *Store) Update(ctx context.Context, userID, id string, in Input) (Accoun
 			}
 		}
 		_, err = tx.ExecContext(ctx,
-			"UPDATE accounts SET name = ?, enabled = ?, host = ?, port = ?, security = ?, username = ?, password_enc = ?, folders_json = ?, updated_at = ? WHERE id = ?",
-			in.Name, enabled, in.Host, in.Port, in.Security, in.Username, enc, string(folders), now, id)
+			"UPDATE accounts SET name = ?, enabled = ?, host = ?, port = ?, security = ?, username = ?, password_enc = ?, folders_json = ?, triage_json = ?, updated_at = ? WHERE id = ?",
+			in.Name, enabled, in.Host, in.Port, in.Security, in.Username, enc, string(folders), triage, now, id)
 		return err
 	})
 	if err != nil {

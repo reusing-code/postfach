@@ -226,8 +226,16 @@ func TestMigration0005KeepsExistingRows(t *testing.T) {
 	if err := migrate(t.Context(), old, all); err != nil {
 		t.Fatal(err)
 	}
-	if got := userVersion(t, old); got != 5 {
-		t.Errorf("user_version = %d", got)
+	files, err := fs.Glob(all, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := userVersion(t, old); got != len(files) {
+		t.Errorf("user_version = %d, want %d", got, len(files))
+	}
+	var triage string
+	if err := old.QueryRow("SELECT triage_json FROM accounts WHERE id = 'a'").Scan(&triage); err != nil || triage != "{}" {
+		t.Errorf("triage_json of an existing account = %q (%v)", triage, err)
 	}
 	rows, err := old.Query("SELECT uid, attempts, code, given_up, size FROM sync_failures ORDER BY uid")
 	if err != nil {

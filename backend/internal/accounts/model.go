@@ -31,13 +31,16 @@ type Account struct {
 	Username    string            `json:"username"`
 	HasPassword bool              `json:"hasPassword"`
 	Folders     []imapx.Selection `json:"folders"`
-	CreatedAt   time.Time         `json:"createdAt"`
-	UpdatedAt   time.Time         `json:"updatedAt"`
+	// Triage is set for IMAP accounts only.
+	Triage    *TriageConfig `json:"triage,omitempty"`
+	CreatedAt time.Time     `json:"createdAt"`
+	UpdatedAt time.Time     `json:"updatedAt"`
 	// Set by the BackupInfo of the handler.
 	Backup  *BackupStatus `json:"backup,omitempty"`
 	LastRun any           `json:"lastRun"`
 
 	passwordEnc string
+	triageJSON  string
 }
 
 // BackupStatus is what the account is doing: idle, queued or running.
@@ -57,6 +60,8 @@ type Input struct {
 	Username string            `json:"username"`
 	Password *string           `json:"password"`
 	Folders  []imapx.Selection `json:"folders"`
+	// Triage nil keeps the stored settings on update (defaults on create).
+	Triage *TriageConfig `json:"triage"`
 }
 
 const (
@@ -167,6 +172,11 @@ func (in *Input) Validate(create bool) error {
 		return err
 	}
 	in.Folders = folders
+	if in.Triage != nil {
+		if err := in.Triage.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -195,7 +205,7 @@ func validFolders(sel []imapx.Selection) ([]imapx.Selection, error) {
 // onlyNameAndEnabled reports whether an update touches nothing an import
 // account does not have.
 func (in Input) onlyNameAndEnabled() bool {
-	return in.Host == "" && in.Port == 0 && in.Security == "" && in.Username == "" && in.Password == nil && in.Folders == nil
+	return in.Host == "" && in.Port == 0 && in.Security == "" && in.Username == "" && in.Password == nil && in.Folders == nil && in.Triage == nil
 }
 
 // ConnInput is the body of the connection test and folder list: the

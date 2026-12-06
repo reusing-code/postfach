@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -429,5 +430,76 @@ func TestStoredPasswordStaysWithItsServer(t *testing.T) {
 		fmt.Sprintf(`{"name":"Moved","host":"imap.example.org","username":%q,"password":"new-one"}`, imapfake.DefaultUser)), http.StatusOK)
 	if cmds := attacker.Commands(); len(cmds) != 1 || cmds[0] != "LOGIN" {
 		t.Errorf("attacker commands = %v, want only the login with the typed password", cmds)
+	}
+}
+
+func TestAccountTriageSettings(t *testing.T) {
+	srv := imapfake.New(t)
+	a := newIMAPApp(t, srv)
+	_, token := a.register(t, "max@example.com")
+
+	type triageAccount struct {
+		ID     string `json:"id"`
+		Triage *struct {
+			PaperlessFolder string `json:"paperlessFolder"`
+			KontorFolders   []struct {
+				ID     string `json:"id"`
+				Label  string `json:"label"`
+				Folder string `json:"folder"`
+			} `json:"kontorFolders"`
+			ArchivePattern string `json:"archivePattern"`
+			TrashFolder    string `json:"trashFolder"`
+		} `json:"triage"`
+	}
+	get := func(rec *httptest.ResponseRecorder) triageAccount {
+		t.Helper()
+		var acc triageAccount
+		decode(t, rec, &acc)
+		return acc
+	}
+
+	created := get(a.request(t, http.MethodPost, "/api/v1/accounts", token, accountBody(srv, "A", imapfake.DefaultPassword, "")))
+	if created.Triage == nil || created.Triage.ArchivePattern != "archive/{year}" || created.Triage.KontorFolders == nil {
+		t.Fatalf("default triage = %+v", created.Triage)
+	}
+
+	body := accountBody(srv, "A", imapfake.DefaultPassword,
+		`,"triage":{"paperlessFolder":"Paperless","kontorFolders":[{"label":"Kontor","folder":"Kontor"}],"archivePattern":"","trashFolder":"Bin"}`)
+	rec := a.request(t, http.MethodPut, "/api/v1/accounts/"+created.ID, token, body)
+	expectStatus(t, rec, http.StatusOK)
+	set := get(rec)
+	if set.Triage.PaperlessFolder != "Paperless" || set.Triage.TrashFolder != "Bin" || set.Triage.ArchivePattern != "archive/{year}" ||
+		len(set.Triage.KontorFolders) != 1 || len(set.Triage.KontorFolders[0].ID) != 8 {
+		t.Fatalf("stored triage = %+v", set.Triage)
+	}
+
+	// The enable toggle sends the account without triage and must not wipe it.
+	rec = a.request(t, http.MethodPut, "/api/v1/accounts/"+created.ID, token, accountBody(srv, "A", imapfake.DefaultPassword, `,"enabled":false`))
+	expectStatus(t, rec, http.StatusOK)
+	if kept := get(rec); kept.Triage.PaperlessFolder != "Paperless" || kept.Triage.KontorFolders[0].ID != set.Triage.KontorFolders[0].ID {
+		t.Errorf("toggle changed triage: %+v", kept.Triage)
+	}
+
+	for name, triage := range map[string]string{
+		"INBOX target":  `{"paperlessFolder":"inbox"}`,
+		"bad pattern":   `{"archivePattern":"a/{month}"}`,
+		"duplicate":     `{"paperlessFolder":"x","kontorFolders":[{"label":"K","folder":"x"}]}`,
+		"unknown field": `{"nope":1}`,
+	} {
+		rec := a.request(t, http.MethodPut, "/api/v1/accounts/"+created.ID, token, accountBody(srv, "A", imapfake.DefaultPassword, `,"triage":`+triage))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, %s", name, rec.Code, rec.Body)
+		}
+	}
+
+	_, tokenB := a.register(t, "other@example.com")
+	expectError(t, a.request(t, http.MethodPut, "/api/v1/accounts/"+created.ID, tokenB, body), http.StatusNotFound, "not_found")
+
+	owner, ownerToken := a.register(t, "owner@example.com")
+	id := insertImportAccount(t, a, owner.ID, "Mailstore")
+	rec = a.request(t, http.MethodGet, "/api/v1/accounts/"+id, ownerToken, "")
+	expectStatus(t, rec, http.StatusOK)
+	if strings.Contains(rec.Body.String(), `"triage"`) {
+		t.Errorf("import account has triage: %s", rec.Body)
 	}
 }
