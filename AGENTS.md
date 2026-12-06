@@ -59,11 +59,12 @@ Postfach is a self-hosted personal email archive (a Mailstore Home replacement).
 - **Import:** `postfach import-eml` walks an EML export into an import mailbox through the same ingest and dedup, plus the import-only duplicate rule.
 - **Search:** SQLite FTS5 over subject, addresses, body text and attachment names; user input is always translated into quoted terms.
 - **Triage (optional, needs the LLM):** `POST /accounts/{id}/triage` reads the live inbox read-only (`EXAMINE`, `BODY.PEEK`) and proposes per mail copies to the paperless/Kontor folders and keep, `archive/<year>` or Trash, chosen by the LLM from closed options; nothing is stored. The mailbox is reserved while it runs.
+- **Triage run log:** every apply writes a run (`triage_runs`, `triage_items`) with identifiers, enums, counts and result codes only, which also keeps a repeated apply from copying a mail to the same target twice.
 - **LLM (optional):** `LLM_BASE_URL`/`LLM_MODEL`/`LLM_API_KEY`/`LLM_TIMEOUT` configure an OpenAI-compatible endpoint (`internal/llm`); unset, the feature is off and `GET /api/v1/capabilities` reports `{"llm": false}`. Prompts and answers are private data and never logged.
 - **Export:** a user downloads the whole archive or one mailbox as a `.tar.gz` (each message once as `.eml`, a `manifest.json` with every location, `ERRORS.txt` for unreadable files), streamed from the blob store without temp files; the browser follows a link with a single-use ticket instead of the session token.
 - **Message view:** the server sanitises HTML (bluemonday + a post-pass for images and links), the SPA shows it in a sandboxed `srcdoc` iframe with its own CSP, remote images are blocked until a per-message opt-in, attachments are always downloads.
 
-No feature writes to a mailbox; AI-assisted triage is a planned follow-up. See `backend/AGENTS.md` and `frontend/AGENTS.md` for the designs.
+Mailboxes are written by exactly one path: confirmed triage (`POST /accounts/{id}/triage/apply`). The backup path stays strictly read-only; triage reads with `EXAMINE`/`BODY.PEEK` when proposing and writes only on a separate `imapx.WriteSession`: `CREATE` of missing folders, `UID COPY`, and `UID MOVE` (or `UID COPY` + `UID STORE +FLAGS.SILENT (\Deleted)` + `UID EXPUNGE` of exactly the triaged UIDs on servers with `UIDPLUS` but no `MOVE`; with neither, apply is refused). Delete means a move to the Trash folder; a plain `EXPUNGE`, `DELETE`, `RENAME` or `CLOSE` is never sent. See `backend/AGENTS.md` and `frontend/AGENTS.md` for the designs.
 
 ### Storage schema
 

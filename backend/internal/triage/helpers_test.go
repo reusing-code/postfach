@@ -2,6 +2,8 @@ package triage
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -31,6 +33,8 @@ type env struct {
 	userID  string
 	logs    *bytes.Buffer
 	reserve *reserver
+	db      *sql.DB
+	cancel  context.CancelFunc
 }
 
 type reserver struct {
@@ -87,7 +91,13 @@ func newEnv(t *testing.T, mutate func(*accounts.Input), opts ...imapfake.Option)
 		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Now:    func() time.Time { return testNow },
 	}
-	return &env{t: t, srv: srv, fake: fake, svc: svc, acc: acc, userID: "u1", logs: logs, reserve: r}
+	runs := NewRunStore(sqlDB)
+	svc.Runs, svc.Guard = runs, runs
+	bg, cancel := context.WithCancel(context.Background())
+	wg := &sync.WaitGroup{}
+	svc.Bind(bg, wg)
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	return &env{t: t, srv: srv, fake: fake, svc: svc, acc: acc, userID: "u1", logs: logs, reserve: r, db: sqlDB, cancel: cancel}
 }
 
 func (e *env) propose(after uint32) Proposal {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/reusing-code/postfach/backend/internal/accounts"
@@ -35,8 +36,22 @@ type Service struct {
 	// duration of a propose.
 	Reserve func(accountID string) (release func(), ok bool)
 	Guard   CopyGuard
+	// Runs is the log of applied triage; Metrics may be nil.
+	Runs    *RunStore
+	Metrics *Metrics
 	Logger  *slog.Logger
 	Now     func() time.Time
+
+	mu  sync.Mutex
+	ctx context.Context
+	wg  *sync.WaitGroup
+	// onIMAPContext receives the cancel function of an apply's IMAP context,
+	// so tests can end it at a known point instead of waiting for the timeout.
+	onIMAPContext func(context.CancelFunc)
+	// afterRetry is called after each single-UID retry of a refused chunk (tests).
+	afterRetry func()
+	// afterChunk is called after every chunk of an apply (tests).
+	afterChunk func()
 
 	// archiveFolder is accounts.ArchiveFolder; tests replace it.
 	archiveFolder func(pattern string, year int, delimiter string) (string, error)

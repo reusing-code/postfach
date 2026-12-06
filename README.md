@@ -5,13 +5,14 @@ Postfach is a self-hosted, web-based archive for your personal email. It backs u
 ## Features
 
 - **Backups of chosen folders** from any IMAP mailbox (TLS, STARTTLS), e.g. `archive/` with all its year subfolders and `Sent`. Gmail works with an app password.
-- **Read-only:** Postfach never changes your mailbox, not even the read flag.
+- **Backups are read-only:** a backup never changes your mailbox, not even the read flag. Inbox triage (below) is the only feature that writes to a mailbox; it is opt-in and confirmed per batch.
 - **Incremental and resumable:** each run fetches only new messages; an interrupted run continues where it stopped.
 - **No duplicates:** a message is stored once, whether it shows up again in a later run, in another folder (or Gmail label) or in another mailbox. Mail deleted on the server stays in the archive.
 - **Full-text search** over subject, people, body text and attachment names, with filters for mailbox, folder, date and attachments. Accents are ignored (`muller` finds `Müller`).
 - **Safe message view:** HTML mail is sanitised and shown in a sandbox, remote images are blocked until you allow them per message, attachments are always downloads, and the original `.eml` is one click away.
 - **Mailstore Home import** of an EML export, with the same deduplication.
 - **Export** of the whole archive or one mailbox as a `.tar.gz` of `.eml` files with a manifest, as a second copy that needs no Postfach to read.
+- **Optional AI inbox triage:** with an OpenAI-compatible LLM endpoint configured, Postfach proposes for each mail of a live inbox copies to your paperless and Kontor folders and keep, move to `archive/<year>` or move to Trash; you review the whole batch and confirm it before anything changes. Delete always means Trash, never a permanent delete, and nothing happens without `MOVE` or `UIDPLUS` on the server. Run it before a backup so trashed mail never reaches the archive.
 - **Backups on demand** ("Back up now", "Back up all") or on a schedule, with a run history.
 - English and German UI. Logs contain IDs, counts and error codes, never mail content or credentials.
 
@@ -39,7 +40,6 @@ Open http://localhost:8080, create your account (sign-up closes after the first 
 
 ## Planned
 
-- AI-assisted inbox triage before a backup (suggestions for deleting, filing and moving mail, confirmed by you). This will be the first feature that writes to a mailbox.
 - Gmail sign-in with OAuth, only if app passwords stop working.
 - Searching inside attachments (PDF and office documents).
 

@@ -61,6 +61,56 @@ func (h *Handler) Propose(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(h.logger, w, http.StatusOK, p)
 }
 
+// Apply is POST /accounts/{id}/triage/apply: 200 with a result per mail,
+// also when some mails failed.
+func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
+	if h.llmDisabled(w) {
+		return
+	}
+	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
+	if !ok {
+		return
+	}
+	var req ApplyRequest
+	if err := httputil.ReadJSON(r, &req); err != nil {
+		httputil.BodyError(h.logger, w, err, "invalid request body")
+		return
+	}
+	if err := req.Validate(); err != nil {
+		httputil.WriteError(h.logger, w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
+	res, err := h.svc.Apply(r.Context(), middleware.GetUserID(r.Context()), id.String(), req.Items)
+	if err != nil {
+		h.writeError(w, id.String(), err)
+		return
+	}
+	httputil.WriteJSON(h.logger, w, http.StatusOK, res)
+}
+
+// Runs is GET /accounts/{id}/triage/runs: the log of applied triage, newest
+// first.
+func (h *Handler) Runs(w http.ResponseWriter, r *http.Request) {
+	if h.llmDisabled(w) {
+		return
+	}
+	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
+	if !ok {
+		return
+	}
+	userID := middleware.GetUserID(r.Context())
+	if _, err := h.svc.Accounts.Get(r.Context(), userID, id.String()); err != nil {
+		httputil.StoreError(h.logger, w, err)
+		return
+	}
+	runs, err := h.svc.Runs.ListByAccount(r.Context(), userID, id.String(), HistoryLimit)
+	if err != nil {
+		httputil.StoreError(h.logger, w, err)
+		return
+	}
+	httputil.WriteJSON(h.logger, w, http.StatusOK, map[string]any{"items": runs})
+}
+
 // writeError maps a service error to a fixed code; causes may hold server
 // text and are never returned or logged.
 func (h *Handler) writeError(w http.ResponseWriter, accountID string, err error) {
@@ -70,6 +120,10 @@ func (h *Handler) writeError(w http.ResponseWriter, accountID string, err error)
 		httputil.WriteError(h.logger, w, http.StatusConflict, "backup_running", "a backup or triage of this mailbox is running")
 	case errors.Is(err, ErrAccountDisabled):
 		httputil.WriteError(h.logger, w, http.StatusConflict, "account_disabled", "the mailbox is disabled")
+	case errors.Is(err, ErrApplyUnsupported):
+		httputil.WriteError(h.logger, w, http.StatusConflict, "apply_unsupported", "the server supports neither MOVE nor UIDPLUS, so mail cannot be changed safely")
+	case errors.Is(err, ErrShuttingDown):
+		httputil.WriteError(h.logger, w, http.StatusServiceUnavailable, "shutting_down", "the server is shutting down")
 	case errors.Is(err, accounts.ErrNotIMAP):
 		httputil.WriteError(h.logger, w, http.StatusConflict, "not_imap", "this account is an import and has no mailbox connection")
 	case errors.Is(err, accounts.ErrUndecryptable):

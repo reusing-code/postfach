@@ -28,10 +28,11 @@ Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stab
 | `body_too_large` | 413 | JSON body over 1 MiB |
 | `auth_failed`, `connect_failed`, `tls_failed`, `tls_required`, `timeout`, `protocol_error`, `credentials_unreadable` | 422 | Connection test and folder list, see [Mailbox accounts](#mailbox-accounts) |
 | `llm_disabled` | 503 | Any triage route while no LLM endpoint is configured |
+| `apply_unsupported` | 409 | Triage apply on a server with neither `MOVE` nor `UIDPLUS` |
 | `rate_limited` | 429 | Login or sign-up over the per-IP budget (with `Retry-After`) |
 | `internal_error` | 500 | An error on the server (logged without private data) |
 | `blob_corrupt`, `blob_missing` | 500 | The stored file of a message is damaged or gone |
-| `shutting_down` | 503 | Starting a backup while the server stops |
+| `shutting_down` | 503 | Starting a backup or a triage apply while the server stops |
 
 Backup runs carry their own `errorCode` (see [Backups](#backups)).
 
@@ -201,6 +202,35 @@ Proposing is read-only: the inbox is opened with `EXAMINE` and read with `BODY.P
 - `destinations` lists the folders an apply would use (target folders, Trash, the archive folders of the items) and whether each exists; missing ones would be created. `trashInBackup` is `true` when the Trash folder is selected for backup, directly or through a parent with `includeSubfolders`: trashed mail would then reach the archive.
 
 Errors: `404 not_found`, `409 not_imap`, `409 account_disabled`, `409 backup_running` (a backup or another triage holds the mailbox), `503 llm_disabled`, `422` with a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `tls_required`, `timeout`, `protocol_error`, `folder_missing` for an inbox that cannot be opened) or `credentials_unreadable`, `400 invalid input` for a malformed body.
+
+### Applying a proposal
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/accounts/{id}/triage/apply` | Apply the confirmed mails → `200 ApplyResult` |
+| GET | `/accounts/{id}/triage/runs` | `{items: [TriageRun]}`, the newest 50 applies first |
+
+Body of apply: `{items: [{uid, uidValidity, copyTo: [key], disposition: "keep" | "archive" | "trash"}]}`: the explicit list of mails the user confirmed, not "the last proposal". 1..1000 items, each UID once, `copyTo` keys are the target keys of the proposal (at most 11), `keep` needs at least one key (it only copies). Violations: `400 invalid_input`. The server re-validates every item against the live inbox and derives the archive folder from the mail's own date; nothing the client says about folders is used.
+
+For each mail the copies are made first, then the disposition (`UID MOVE`, or `UID COPY` + `UID STORE +FLAGS.SILENT (\Deleted)` + `UID EXPUNGE` of exactly the moved UIDs on a server without `MOVE`). Missing folders are created first. A mail whose copy failed is neither moved nor flagged. The mailbox is reserved like for a proposal.
+
+`ApplyResult`:
+
+```json
+{
+  "runId": "uuid", "state": "partial",
+  "items": [{"uid": 12, "result": "applied"}, {"uid": 13, "result": "stale", "code": "uid_gone"}],
+  "counts": {"archive": 1, "trash": 0, "keep": 0, "copies": 1, "stale": 1, "failed": 0, "notApplied": 0}
+}
+```
+
+- A batch in which nothing is left to do after the check (every mail stale, or failed at the check, e.g. a repeat of an applied batch) changes nothing on the mailbox and is not logged: `runId` is then missing (the `state` is still computed from the results: `succeeded` when all are stale, `failed` when mails failed). So repeats do not push real runs out of the newest-100 window.
+- The answer is `200` also when mails failed; only a problem before anything was written is an error: `404 not_found`, `409 not_imap`, `409 account_disabled`, `409 backup_running`, `409 apply_unsupported` (the server has neither `MOVE` nor `UIDPLUS`; nothing was changed), `503 llm_disabled`, `503 shutting_down`, `422` with a connection code, `400 invalid_input`.
+- `result` is `applied`, `stale`, `failed` or `not_applied`; `code` says why: stale: `uidvalidity_changed`, `uid_gone`, `flagged_deleted`, `already_applied` (a kept mail whose copies already exist); failed: `unknown_target` (a key is no longer configured), `trash_unknown`, `archive_unavailable`, `folder_create_failed`, `copy_failed`, `move_failed`, `expunge_failed` (only on a server without `MOVE`: the copy in the destination exists, but the original could not be flagged or expunged, or the connection dropped at that step; the original may still be in the inbox, flagged `\Deleted` or not; it is not retried and a repeat does not copy it again, so tidy it up in the mail client); not applied: `connection_lost` (including a timeout of the apply), `shutting_down`. A mail not applied was not changed by the steps that are known to have finished; when the connection dropped during the very command that copies it, the server may still have executed it, so look in the target folder before applying again. The run log has what was done.
+- `state` of the run: `succeeded` (nothing failed or not applied), `partial`, `failed` (nothing applied), `interrupted` (the server stopped; runs left running by a crash are marked interrupted at startup).
+- `counts`: `archive`, `trash`, `keep` are applied mails by disposition, `copies` the copies made, the rest are mails by result.
+
+`TriageRun` (history): `{id, state, errorCode, startedAt, finishedAt, counts}` with the same `counts`; `errorCode` is `connection_lost` when the connection was lost, `timeout` when the apply ran out of time, empty otherwise. The log holds identifiers, enums and counts only; the newest 100 runs per mailbox are kept and the log is deleted with the mailbox. `GET /accounts/{id}/triage/runs` answers `404 not_found` for another user's mailbox and `503 llm_disabled` while no LLM endpoint is configured.
 
 ## Search
 

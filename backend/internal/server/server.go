@@ -84,6 +84,7 @@ type services struct {
 	accounts *accounts.Store
 	runs     *backup.RunStore
 	manager  *backup.Manager
+	triage   *triage.Service
 }
 
 func (s *Server) buildApp() (*app, error) {
@@ -100,6 +101,7 @@ func (s *Server) buildApp() (*app, error) {
 	background := &sync.WaitGroup{}
 	start := func(ctx context.Context) {
 		svc.manager.Bind(ctx, background)
+		svc.triage.Bind(ctx, background)
 		if s.cfg.BackupInterval > 0 {
 			backup.NewScheduler(svc.manager, s.userIDs, s.cfg.BackupInterval, s.logger).Start(ctx, background)
 			s.logger.Info("scheduled backups enabled", "interval", s.cfg.BackupInterval.String())
@@ -151,11 +153,24 @@ func (s *Server) buildServices() (*services, error) {
 	if n > 0 {
 		s.logger.Info("marked interrupted backup runs", "count", n)
 	}
+	triageRuns := triage.NewRunStore(s.db)
+	n, err = triageRuns.MarkInterrupted(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		s.logger.Info("marked interrupted triage runs", "count", n)
+	}
+	svc.triage = &triage.Service{
+		Accounts: svc.accounts, Dialer: s.dialer, LLM: s.llm, Guard: triageRuns, Runs: triageRuns,
+		Metrics: triage.NewMetrics(svc.registry), Logger: s.logger,
+	}
 	engine := backup.NewEngine(backup.EngineConfig{
 		DB: s.db, Dialer: s.dialer, Accounts: svc.accounts, Blobs: blobs, Runs: svc.runs,
 		MaxSize: s.cfg.MaxMessageSize, Logger: s.logger, Metrics: backup.NewMetrics(svc.registry),
 	})
 	svc.manager = backup.NewManager(engine, svc.accounts, svc.runs, s.logger)
+	svc.triage.Reserve = svc.manager.Reserve
 	svc.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
@@ -196,10 +211,10 @@ func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	apiMux.HandleFunc("GET /api/v1/accounts/{id}/runs", backupHandler.List)
 	apiMux.HandleFunc("GET /api/v1/runs/{runId}", backupHandler.Get)
 
-	triageHandler := triage.NewHandler(&triage.Service{
-		Accounts: svc.accounts, Dialer: s.dialer, LLM: s.llm, Reserve: svc.manager.Reserve, Logger: s.logger,
-	}, s.logger)
+	triageHandler := triage.NewHandler(svc.triage, s.logger)
 	apiMux.HandleFunc("POST /api/v1/accounts/{id}/triage", triageHandler.Propose)
+	apiMux.HandleFunc("POST /api/v1/accounts/{id}/triage/apply", triageHandler.Apply)
+	apiMux.HandleFunc("GET /api/v1/accounts/{id}/triage/runs", triageHandler.Runs)
 
 	messagesHandler := messages.NewHandler(svc.archive, svc.blobs, s.logger)
 	apiMux.HandleFunc("GET /api/v1/messages", messagesHandler.Search)
