@@ -190,6 +190,19 @@ func addLocation(ctx context.Context, tx *sql.Tx, messageID int64, loc Location)
 	return nil
 }
 
+// SortDate is the date a message is sorted by: the Date header, else the
+// internal date, else fallback; a zero time means absent. Triage uses the
+// same rule to pick the year of an archive folder.
+func SortDate(date, internal, fallback time.Time) time.Time {
+	switch {
+	case !date.IsZero():
+		return date
+	case !internal.IsZero():
+		return internal
+	}
+	return fallback
+}
+
 func insertMessage(ctx context.Context, tx *sql.Tx, userID string, st *blobstore.Staged, p mailparse.Parsed, internalDate time.Time) (int64, error) {
 	now := time.Now().Unix()
 	var date, internal sql.NullInt64
@@ -199,13 +212,7 @@ func insertMessage(ctx context.Context, tx *sql.Tx, userID string, st *blobstore
 	if !internalDate.IsZero() {
 		internal = sql.NullInt64{Int64: internalDate.Unix(), Valid: true}
 	}
-	sortDate := now
-	switch {
-	case date.Valid:
-		sortDate = date.Int64
-	case internal.Valid:
-		sortDate = internal.Int64
-	}
+	sortDate := SortDate(p.Date, internalDate, time.Unix(now, 0)).Unix()
 
 	to, cc := nonNil(p.To), nonNil(p.Cc)
 	toJSON, _ := json.Marshal(to)
