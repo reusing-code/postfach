@@ -1,12 +1,16 @@
 package imapx
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -72,10 +76,9 @@ func TestConnectErrors(t *testing.T) {
 		expectCode(t, err, CodeAuthFailed)
 	})
 	t.Run("plain against TLS port", func(t *testing.T) {
-		_, err := Dialer{RootCAs: srv.RootCAs(), GreetingTimeout: 300 * time.Millisecond}.Connect(t.Context(), params(srv, SecurityNone))
-		if err == nil {
-			t.Fatal("connected")
-		}
+		d := Dialer{RootCAs: srv.RootCAs(), GreetingTimeout: 5 * time.Second, TLSProbeDelay: 100 * time.Millisecond}
+		_, err := d.Connect(t.Context(), params(srv, SecurityNone))
+		expectCode(t, err, CodeTLSRequired)
 	})
 	t.Run("starttls not offered", func(t *testing.T) {
 		plain := imapfake.New(t, imapfake.WithMode(imapfake.Plain))
@@ -96,6 +99,61 @@ func TestConnectErrors(t *testing.T) {
 		_, err := Dialer{}.Connect(t.Context(), ConnParams{Host: "no-such-host.invalid", Port: 993, Security: SecurityTLS, Username: "u", Password: "p"})
 		expectCode(t, err, CodeConnectFailed)
 	})
+}
+
+func TestConnectTLSRequired(t *testing.T) {
+	srv := imapfake.New(t)
+	for _, sec := range []Security{SecurityNone, SecurityStartTLS} {
+		for name, d := range map[string]Dialer{
+			"trusted":   {RootCAs: srv.RootCAs(), GreetingTimeout: 5 * time.Second, TLSProbeDelay: 100 * time.Millisecond},
+			"untrusted": {GreetingTimeout: 5 * time.Second, TLSProbeDelay: 100 * time.Millisecond},
+		} {
+			t.Run(string(sec)+"/"+name, func(t *testing.T) {
+				start := time.Now()
+				_, err := d.Connect(t.Context(), params(srv, sec))
+				expectCode(t, err, CodeTLSRequired)
+				if el := time.Since(start); el > 2*time.Second {
+					t.Errorf("took %v", el)
+				}
+			})
+		}
+	}
+}
+
+// TestSlowGreetingIsNotDisturbed: a plaintext server that greets later than
+// the probe delay is not mistaken for a TLS port.
+func TestSlowGreetingIsNotDisturbed(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				time.Sleep(400 * time.Millisecond)
+				fmt.Fprint(c, "* OK ready\r\n")
+				sc := bufio.NewScanner(c)
+				for sc.Scan() {
+					if tag, rest, ok := strings.Cut(sc.Text(), " "); ok && strings.HasPrefix(rest, "LOGIN") {
+						fmt.Fprintf(c, "%s OK done\r\n", tag)
+					}
+				}
+			}()
+		}
+	}()
+	a := ln.Addr().(*net.TCPAddr)
+	d := Dialer{GreetingTimeout: 5 * time.Second, TLSProbeDelay: 100 * time.Millisecond}
+	sess, err := d.Connect(t.Context(), ConnParams{Host: a.IP.String(), Port: a.Port, Security: SecurityNone, Username: "u", Password: "p"})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	sess.Close()
 }
 
 func silentListener(t *testing.T) (string, int) {
@@ -262,5 +320,154 @@ func TestResolve(t *testing.T) {
 				t.Errorf("Resolve = %v, %v; want %v, %v", got, missing, tt.want, tt.missing)
 			}
 		})
+	}
+}
+
+// plaintextListener serves each connection with handle, in accept order.
+func plaintextListener(t *testing.T, handle func(n int, c net.Conn)) (string, int) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for n := 0; ; n++ {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+			go handle(n, c)
+		}
+	}()
+	a := ln.Addr().(*net.TCPAddr)
+	return a.IP.String(), a.Port
+}
+
+// TestPlaintextServerIgnoringTheProbeKeepsItsError: a plaintext server that
+// does not answer a ClientHello must not turn a fast, real failure into a
+// greeting timeout.
+func TestPlaintextServerIgnoringTheProbeKeepsItsError(t *testing.T) {
+	const greeting = 6 * time.Second
+	d := Dialer{GreetingTimeout: greeting, TLSProbeDelay: 100 * time.Millisecond}
+	swallow := func(c net.Conn) { io.Copy(io.Discard, c) }
+
+	for _, tt := range []struct {
+		name   string
+		sec    Security
+		handle func(n int, c net.Conn)
+		code   string
+	}{
+		{"starttls refused", SecurityStartTLS, func(n int, c net.Conn) {
+			if n > 0 {
+				swallow(c)
+				return
+			}
+			fmt.Fprint(c, "* OK [CAPABILITY IMAP4rev1] ready\r\n")
+			// Refuses STARTTLS, ignores everything else (a ClientHello).
+			sc := bufio.NewScanner(c)
+			for sc.Scan() {
+				if tag, cmd, ok := strings.Cut(sc.Text(), " "); ok && strings.EqualFold(cmd, "STARTTLS") {
+					fmt.Fprintf(c, "%s NO STARTTLS not available\r\n", tag)
+				}
+			}
+		}, CodeTLSFailed},
+		{"bye", SecurityNone, func(n int, c net.Conn) {
+			if n > 0 {
+				swallow(c)
+				return
+			}
+			fmt.Fprint(c, "* BYE too many connections\r\n")
+			swallow(c)
+		}, CodeProtocolError},
+		{"dropped, then silent", SecurityNone, func(n int, c net.Conn) {
+			if n == 0 {
+				c.Close()
+				return
+			}
+			swallow(c)
+		}, CodeProtocolError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			host, port := plaintextListener(t, tt.handle)
+			start := time.Now()
+			_, err := d.Connect(t.Context(), ConnParams{Host: host, Port: port, Security: tt.sec, Username: "u", Password: "p"})
+			expectCode(t, err, tt.code)
+			if el := time.Since(start); el > greeting/2 {
+				t.Errorf("took %v, the probe ate the greeting budget", el)
+			}
+		})
+	}
+}
+
+// TestProbeHitAfterPlaintextSessionWorked: a port that serves both plaintext
+// and TLS (a protocol-sniffing proxy) is not reported as tls_required when
+// the plaintext greeting did arrive.
+func TestProbeHitAfterPlaintextSessionWorked(t *testing.T) {
+	tlsSrv := imapfake.New(t)
+	tlsHost, tlsPort := tlsSrv.Addr()
+	finished := make(chan struct{})
+	probed := make(chan struct{})
+	var once sync.Once
+	// The proxy holds the probe's ClientHello until the plaintext wait is done.
+	_, proxyPort := plaintextListener(t, func(_ int, c net.Conn) {
+		once.Do(func() { close(probed) })
+		<-finished
+		// wait has returned long before this: the result is in done when
+		// the probe completes.
+		time.Sleep(100 * time.Millisecond)
+		up, err := net.Dial("tcp", net.JoinHostPort(tlsHost, fmt.Sprint(tlsPort)))
+		if err != nil {
+			return
+		}
+		defer up.Close()
+		go io.Copy(up, c)
+		io.Copy(c, up)
+	})
+	d := Dialer{GreetingTimeout: 5 * time.Second, TLSProbeDelay: 50 * time.Millisecond}
+	// The "plaintext" connection is a pipe whose wait only returns after the
+	// probe connected; the probe targets the proxy.
+	client, server := net.Pipe()
+	t.Cleanup(func() { client.Close(); server.Close() })
+	p := ConnParams{Host: "localhost", Port: proxyPort}
+	required, err := d.waitGreeting(t.Context(), client, p, &tls.Config{ServerName: "localhost", RootCAs: tlsSrv.RootCAs()}, func() error {
+		<-probed
+		close(finished)
+		return nil
+	})
+	if required || err != nil {
+		t.Errorf("waitGreeting = %v, %v; want false, nil", required, err)
+	}
+}
+
+// TestSlowGreetingWithUngreetedProbeConnects: the first connection greets
+// after a few probe delays and then works; every later connection is accepted
+// but never greeted (a tarpit or per-IP limit). The probe must not hold up
+// the working connection.
+func TestSlowGreetingWithUngreetedProbeConnects(t *testing.T) {
+	host, port := plaintextListener(t, func(n int, c net.Conn) {
+		if n > 0 {
+			io.Copy(io.Discard, c)
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+		fmt.Fprint(c, "* OK ready\r\n")
+		sc := bufio.NewScanner(c)
+		for sc.Scan() {
+			if tag, rest, ok := strings.Cut(sc.Text(), " "); ok && strings.HasPrefix(rest, "LOGIN") {
+				fmt.Fprintf(c, "%s OK done\r\n", tag)
+			}
+		}
+	})
+	d := Dialer{GreetingTimeout: 6 * time.Second, TLSProbeDelay: 100 * time.Millisecond}
+	start := time.Now()
+	sess, err := d.Connect(t.Context(), ConnParams{Host: host, Port: port, Security: SecurityNone, Username: "u", Password: "p"})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	sess.Close()
+	if el := time.Since(start); el > 3*time.Second {
+		t.Errorf("took %v", el)
 	}
 }

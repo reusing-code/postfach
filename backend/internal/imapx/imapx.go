@@ -10,12 +10,14 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -50,6 +52,7 @@ const (
 	CodeAuthFailed    = "auth_failed"
 	CodeConnectFailed = "connect_failed"
 	CodeTLSFailed     = "tls_failed"
+	CodeTLSRequired   = "tls_required"
 	CodeTimeout       = "timeout"
 	CodeProtocolError = "protocol_error"
 	CodeFolderMissing = "folder_missing"
@@ -105,13 +108,18 @@ func isTLSError(err error) bool {
 	if _, ok := errors.AsType[x509.CertificateInvalidError](err); ok {
 		return true
 	}
-	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+	if isRecordHeaderError(err) {
 		return true
 	}
 	if _, ok := errors.AsType[tls.AlertError](err); ok {
 		return true
 	}
 	return false
+}
+
+func isRecordHeaderError(err error) bool {
+	_, ok := errors.AsType[tls.RecordHeaderError](err)
+	return ok
 }
 
 func coded(code string, err error) *Error { return &Error{Code: code, Err: err} }
@@ -124,11 +132,16 @@ type Dialer struct {
 	RootCAs         *x509.CertPool
 	DialTimeout     time.Duration
 	GreetingTimeout time.Duration
+	// TLSProbeDelay is how long a plaintext connection may stay silent
+	// before a second connection checks whether the port expects TLS
+	// (default 1 s, at most half the GreetingTimeout).
+	TLSProbeDelay time.Duration
 }
 
 const (
 	defaultDialTimeout     = 15 * time.Second
 	defaultGreetingTimeout = 15 * time.Second
+	defaultTLSProbeDelay   = time.Second
 )
 
 // Session is a logged-in connection.
@@ -174,7 +187,7 @@ func (d Dialer) Connect(ctx context.Context, p ConnParams) (*Session, error) {
 	}
 
 	tlsConfig := &tls.Config{ServerName: p.Host, MinVersion: tls.VersionTLS12, RootCAs: d.RootCAs}
-	client, code, err := open(conn, p.Security, tlsConfig)
+	client, code, err := d.open(ctx, conn, p, tlsConfig)
 	if err != nil {
 		return fail(code, err)
 	}
@@ -194,31 +207,130 @@ func (d Dialer) Connect(ctx context.Context, p ConnParams) (*Session, error) {
 
 // open sets up the client on conn and waits for the greeting; on failure it
 // returns the error code.
-func open(conn net.Conn, sec Security, tlsConfig *tls.Config) (*imapclient.Client, string, error) {
-	var client *imapclient.Client
-	switch sec {
+func (d Dialer) open(ctx context.Context, conn net.Conn, p ConnParams, tlsConfig *tls.Config) (*imapclient.Client, string, error) {
+	switch p.Security {
 	case SecurityTLS:
 		tlsConn := tls.Client(conn, tlsConfig)
 		if err := tlsConn.Handshake(); err != nil {
 			return nil, CodeTLSFailed, err
 		}
-		client = imapclient.New(tlsConn, nil)
+		client := imapclient.New(tlsConn, nil)
+		if err := client.WaitGreeting(); err != nil {
+			client.Close()
+			return nil, CodeProtocolError, err
+		}
+		return client, "", nil
 	case SecurityStartTLS:
-		c, err := imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: tlsConfig})
+		var client *imapclient.Client
+		required, err := d.waitGreeting(ctx, conn, p, tlsConfig, func() (err error) {
+			client, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: tlsConfig})
+			return err
+		})
+		if required {
+			return nil, CodeTLSRequired, errors.New("server expects TLS")
+		}
 		if err != nil {
 			return nil, CodeTLSFailed, err
 		}
-		return c, "", nil
+		return client, "", nil
 	case SecurityNone:
-		client = imapclient.New(conn, nil)
+		client := imapclient.New(conn, nil)
+		required, err := d.waitGreeting(ctx, conn, p, tlsConfig, client.WaitGreeting)
+		if required {
+			client.Close()
+			return nil, CodeTLSRequired, errors.New("server expects TLS")
+		}
+		if err != nil {
+			client.Close()
+			return nil, CodeProtocolError, err
+		}
+		return client, "", nil
 	default:
-		return nil, CodeProtocolError, fmt.Errorf("unknown security %q", sec)
+		return nil, CodeProtocolError, fmt.Errorf("unknown security %q", p.Security)
 	}
-	if err := client.WaitGreeting(); err != nil {
-		client.Close()
-		return nil, CodeProtocolError, err
+}
+
+// waitGreeting runs wait, which blocks until the greeting arrived. An
+// implicit-TLS port waits for a ClientHello that a plaintext client never
+// sends, or drops the connection at the first plaintext bytes. So when the
+// server stays silent for the probe delay, a second connection checks
+// concurrently whether the port speaks TLS; the first connection's greeting
+// always wins and abandons the probe. When wait fails early with the
+// connection ending (what a TLS server does to plaintext), a short bounded
+// probe runs instead.
+func (d Dialer) waitGreeting(ctx context.Context, conn net.Conn, p ConnParams, tlsConfig *tls.Config, wait func() error) (tlsRequired bool, err error) {
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() { done <- wait() }()
+	greeting := orDefault(d.GreetingTimeout, defaultGreetingTimeout)
+	delay := min(orDefault(d.TLSProbeDelay, defaultTLSProbeDelay), greeting/2)
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		if err == nil || !droppedPlaintext(err) {
+			return false, err
+		}
+		// Bounded, so a plaintext server that ignores the ClientHello
+		// delays the real error by a moment, not by the greeting timeout.
+		remaining := greeting - time.Since(start)
+		return d.probe(ctx, p, tlsConfig, min(remaining/2, 2*delay)), err
+	case <-timer.C:
 	}
-	return client, "", nil
+
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	hit := make(chan bool, 1)
+	go func() { hit <- d.probe(probeCtx, p, tlsConfig, greeting-time.Since(start)) }()
+	select {
+	case err := <-done:
+		return false, err
+	case speaksTLS := <-hit:
+		if !speaksTLS {
+			return false, <-done
+		}
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			// The port also served the plaintext session.
+			return false, nil
+		}
+	default:
+		conn.Close()
+		<-done
+	}
+	return true, nil
+}
+
+// droppedPlaintext reports whether err looks like a TLS server giving up on
+// plaintext bytes: the connection ended or was reset.
+func droppedPlaintext(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
+}
+
+func (d Dialer) probe(ctx context.Context, p ConnParams, tlsConfig *tls.Config, limit time.Duration) bool {
+	if limit <= 0 || ctx.Err() != nil {
+		return false
+	}
+	return d.speaksTLS(ctx, p, tlsConfig, limit)
+}
+
+// speaksTLS reports whether the port answers a TLS handshake. A completed
+// handshake, an untrusted certificate or an alert all mean a TLS server; a
+// plaintext answer, a timeout or a dial error mean no (or unknown). The cause
+// is never kept.
+func (d Dialer) speaksTLS(ctx context.Context, p ConnParams, tlsConfig *tls.Config, limit time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	nd := net.Dialer{Timeout: orDefault(d.DialTimeout, defaultDialTimeout)}
+	conn, err := nd.DialContext(ctx, "tcp", net.JoinHostPort(p.Host, strconv.Itoa(p.Port)))
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	err = tls.Client(conn, tlsConfig).HandshakeContext(ctx)
+	return err == nil || (isTLSError(err) && !isRecordHeaderError(err))
 }
 
 func isTimeout(err error) bool {

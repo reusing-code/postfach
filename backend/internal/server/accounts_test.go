@@ -41,6 +41,25 @@ func newIMAPApp(t *testing.T, srv *imapfake.Server, opts ...testOption) *testApp
 	return newTestApp(t, opts...)
 }
 
+func TestConnectionTestReportsTLSRequired(t *testing.T) {
+	srv := imapfake.New(t)
+	a := newTestApp(t,
+		withServer(WithIMAPDialer(imapx.Dialer{RootCAs: srv.RootCAs(), GreetingTimeout: 2 * time.Second, TLSProbeDelay: 100 * time.Millisecond})),
+		withConfig(func(c *config.Config) { c.Registration = config.RegistrationOpen }))
+	_, token := a.register(t, "a@example.com")
+	for _, path := range []string{"/api/v1/accounts/test", "/api/v1/accounts/folders"} {
+		start := time.Now()
+		rec := a.request(t, http.MethodPost, path, token, accountBody(srv, "", imapfake.DefaultPassword, `,"security":"none"`))
+		expectError(t, rec, http.StatusUnprocessableEntity, "tls_required")
+		if !strings.Contains(rec.Body.String(), "the server expects an encrypted connection; set the security to TLS or STARTTLS") {
+			t.Errorf("%s message: %s", path, rec.Body.String())
+		}
+		if el := time.Since(start); el > 2*time.Second {
+			t.Errorf("%s took %v", path, el)
+		}
+	}
+}
+
 func accountBody(srv *imapfake.Server, name, password string, extra string) string {
 	host, port := srv.Addr()
 	pw := ""

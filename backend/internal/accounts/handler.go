@@ -283,6 +283,7 @@ var connMessages = map[string]string{
 	imapx.CodeAuthFailed:     "the server refused the username or password",
 	imapx.CodeConnectFailed:  "the server could not be reached",
 	imapx.CodeTLSFailed:      "the secure connection failed (certificate or TLS)",
+	imapx.CodeTLSRequired:    "the server expects an encrypted connection; set the security to TLS or STARTTLS",
 	imapx.CodeTimeout:        "the server did not answer in time",
 	imapx.CodeProtocolError:  "the server answered unexpectedly",
 	"credentials_unreadable": "the stored password cannot be decrypted; enter it again",

@@ -72,6 +72,7 @@
     "auth_failed": "The server refused the username or password.",
     "connect_failed": "The server could not be reached. Check host and port.",
     "tls_failed": "The secure connection failed. Check the security setting; the server's certificate must be valid.",
+    "tls_required": "The server expects an encrypted connection. Set the security to TLS or STARTTLS.",
     "timeout": "The server did not answer in time.",
     "protocol_error": "The server answered unexpectedly.",
     "not_imap": "This is an imported archive without a mailbox connection.",

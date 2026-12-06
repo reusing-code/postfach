@@ -72,6 +72,7 @@
     "auth_failed": "Der Server hat Benutzername oder Passwort abgelehnt.",
     "connect_failed": "Der Server ist nicht erreichbar. Prüfe Host und Port.",
     "tls_failed": "Die sichere Verbindung ist fehlgeschlagen. Prüfe die Sicherheitseinstellung; das Zertifikat des Servers muss gültig sein.",
+    "tls_required": "Der Server erwartet eine verschlüsselte Verbindung. Stelle die Sicherheit auf TLS oder STARTTLS.",
     "timeout": "Der Server hat nicht rechtzeitig geantwortet.",
     "protocol_error": "Der Server hat unerwartet geantwortet.",
     "not_imap": "Dies ist ein importiertes Archiv ohne Postfachverbindung.",
