@@ -33,6 +33,14 @@ function toggleInput(account: Account, enabled: boolean): AccountInput | ImportA
   }
 }
 
+// sortBackupable puts mailboxes a backup can be started for (enabled IMAP)
+// first; the sort is stable, so the server's order is kept within each group.
+// Busy mailboxes stay put so rows do not jump while a backup runs.
+function sortBackupable(accounts: Account[]): Account[] {
+  const rank = (a: Account) => (a.kind === "imap" && a.enabled ? 0 : 1)
+  return [...accounts].sort((a, b) => rank(a) - rank(b))
+}
+
 export function AccountsPage() {
   const { t } = useTranslation()
   usePageTitle(t("nav.accounts"), t("app.title"))
@@ -65,7 +73,7 @@ export function AccountsPage() {
     updateAccount.mutate({ id: account.id, input: toggleInput(account, enabled) })
   }
 
-  const items = accounts.data ?? []
+  const items = sortBackupable(accounts.data ?? [])
 
   return (
     <div className="space-y-6">

@@ -109,6 +109,20 @@ describe("AccountsPage", () => {
     await waitFor(() => expect(api.callsTo("POST", "/accounts/acc-1/backup")).toHaveLength(1))
   })
 
+  it("lists mailboxes with a possible backup first", async () => {
+    const disabled = { ...imapAccount, id: "acc-3", name: "Off", enabled: false }
+    const work = { ...imapAccount, id: "acc-5", name: "Work" }
+    mockApi({ "GET /accounts": { items: [disabled, importAccount, imapAccount, work] } })
+    renderWithRouter(<AccountsPage />)
+
+    await screen.findAllByText("Private")
+    const names = within(screen.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[0].textContent)
+    expect(names.map((n) => n?.replace(/Import|Disabled/g, ""))).toEqual(["Private", "Work", "Off", "Mailstore"])
+  })
+
   it("translates a refused start", async () => {
     mockApi({
       "GET /accounts": { items: [imapAccount] },
