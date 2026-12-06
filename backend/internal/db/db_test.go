@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -183,4 +184,79 @@ func TestIsUniqueViolation(t *testing.T) {
 
 func fmtName(n int, name string) string {
 	return fmt.Sprintf("%04d_%s.sql", n, name)
+}
+
+func TestMigration0005KeepsExistingRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	all, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upTo4 := fstest.MapFS{}
+	for i := 1; i <= 4; i++ {
+		names, _ := fs.Glob(all, fmt.Sprintf("%04d_*.sql", i))
+		if len(names) != 1 {
+			t.Fatalf("migration %d: %v", i, names)
+		}
+		body, _ := fs.ReadFile(all, names[0])
+		upTo4[names[0]] = &fstest.MapFile{Data: body}
+	}
+	if err := migrate(t.Context(), old, upTo4); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO users (id, email, password_hash, created_at) VALUES ('u', 'a@example.com', 'x', 0)",
+		"INSERT INTO accounts (id, user_id, kind, name, created_at, updated_at) VALUES ('a', 'u', 'imap', 'A', 0, 0)",
+		"INSERT INTO runs (id, account_id, user_id, trigger, state, started_at) VALUES ('r', 'a', 'u', 'manual', 'succeeded', 0)",
+		"INSERT INTO run_issues (run_id, folder, uid, code) VALUES ('r', 'f', 2, 'too_large')",
+		"INSERT INTO folder_state (account_id, folder, uid_validity, last_uid, updated_at) VALUES ('a', 'f', 1, 5, 0)",
+		"INSERT INTO sync_failures (account_id, folder, uid_validity, uid, attempts, code, given_up) VALUES ('a', 'f', 1, 3, 2, 'fetch_refused', 0)",
+		"INSERT INTO sync_failures (account_id, folder, uid_validity, uid, attempts, code, given_up) VALUES ('a', 'f', 1, 4, 3, 'fetch_refused', 1)",
+	} {
+		if _, err := old.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
+	if err := migrate(t.Context(), old, all); err != nil {
+		t.Fatal(err)
+	}
+	if got := userVersion(t, old); got != 5 {
+		t.Errorf("user_version = %d", got)
+	}
+	rows, err := old.Query("SELECT uid, attempts, code, given_up, size FROM sync_failures ORDER BY uid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var uid, attempts, givenUp, size int
+		var code string
+		if err := rows.Scan(&uid, &attempts, &code, &givenUp, &size); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d %d %s %d %d", uid, attempts, code, givenUp, size))
+	}
+	if want := []string{"3 2 fetch_refused 0 0", "4 3 fetch_refused 1 0"}; !slices.Equal(got, want) {
+		t.Errorf("sync_failures = %v, want %v", got, want)
+	}
+	for table, want := range map[string]int{"run_issues": 1, "folder_state": 1, "runs": 1} {
+		var n int
+		if err := old.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != want {
+			t.Errorf("%s rows = %d (%v), want %d", table, n, err, want)
+		}
+	}
+	if _, err := old.Exec("INSERT INTO sync_failures (account_id, folder, uid_validity, uid, attempts, code) VALUES ('a', 'f', 1, 9, 0, 'too_large')"); err != nil {
+		t.Fatal(err)
+	}
+	var size int
+	if err := old.QueryRow("SELECT size FROM sync_failures WHERE uid = 9").Scan(&size); err != nil || size != 0 {
+		t.Errorf("default size = %d (%v)", size, err)
+	}
 }

@@ -236,6 +236,13 @@ func (f *folderSync) connArgs() []any {
 	return []any{f.run.AccountID, f.conn.host, f.conn.port, f.conn.username}
 }
 
+// retry is a UID an earlier run could not finish: refused by the server, or
+// skipped as too large and now eligible because MaxSize was raised.
+type retry struct {
+	attempts int
+	tooLarge bool // recorded as too_large by an earlier run (already reported)
+}
+
 type folderSync struct {
 	e        *Engine
 	ctx      context.Context
@@ -249,7 +256,7 @@ type folderSync struct {
 	next    int
 	done    map[uint32]bool
 	wm      uint32
-	retries map[uint32]int
+	retries map[uint32]retry
 	meta    map[uint32]imapx.MessageMeta
 }
 
@@ -321,21 +328,26 @@ func (f *folderSync) loadState() (uint32, error) {
 	return 0, err
 }
 
-func (f *folderSync) loadRetries() (map[uint32]int, error) {
-	rows, err := f.e.DB.QueryContext(f.ctx, "SELECT uid, attempts FROM sync_failures WHERE account_id = ? AND folder = ? AND uid_validity = ? AND given_up = 0",
-		f.run.AccountID, f.folder, f.validity)
+// loadRetries returns the refused messages and the too_large records that
+// fit under the current limit; a record still over it is not a retry, so the
+// folder can stay skipped_unchanged.
+func (f *folderSync) loadRetries() (map[uint32]retry, error) {
+	rows, err := f.e.DB.QueryContext(f.ctx, `SELECT uid, attempts, code FROM sync_failures
+		WHERE account_id = ? AND folder = ? AND uid_validity = ? AND given_up = 0 AND (code <> ? OR size <= ?)`,
+		f.run.AccountID, f.folder, f.validity, IssueTooLarge, f.e.MaxSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[uint32]int{}
+	out := map[uint32]retry{}
 	for rows.Next() {
 		var uid uint32
 		var attempts int
-		if err := rows.Scan(&uid, &attempts); err != nil {
+		var code string
+		if err := rows.Scan(&uid, &attempts, &code); err != nil {
 			return nil, err
 		}
-		out[uid] = attempts
+		out[uid] = retry{attempts: attempts, tooLarge: code == IssueTooLarge}
 	}
 	return out, rows.Err()
 }
@@ -418,7 +430,7 @@ func (f *folderSync) chunk(uids []uint32) error {
 			}
 			f.markDone(uid)
 		case m.Size > f.e.MaxSize:
-			if err := f.tooLarge(uid); err != nil {
+			if err := f.tooLarge(uid, m.Size); err != nil {
 				return err
 			}
 		default:
@@ -495,7 +507,7 @@ func (f *folderSync) stage(body io.Reader) (func(uint32) error, error) {
 			if uid == 0 || f.done[uid] {
 				return nil
 			}
-			return f.tooLarge(uid)
+			return f.tooLarge(uid, f.meta[uid].Size)
 		}, nil
 	}
 	if err != nil {
@@ -540,15 +552,34 @@ func (f *folderSync) ingest(st *blobstore.Staged, uid uint32) error {
 	return nil
 }
 
-func (f *folderSync) tooLarge(uid uint32) error {
-	if err := f.clearFailure(f.e.DB, uid); err != nil {
+// tooLarge records uid as skipped for its size. The size kept is at least
+// MaxSize+1, so a lying RFC822.SIZE does not make every run download up to
+// MaxSize bytes. A message an earlier run already reported (any size) is
+// updated quietly.
+func (f *folderSync) tooLarge(uid uint32, announced int64) error {
+	// A record over the limit is not loaded as a retry, but the UID can
+	// still come back through above (an interrupted run), so ask the row.
+	var known bool
+	if err := f.e.DB.QueryRowContext(f.ctx, `SELECT EXISTS (SELECT 1 FROM sync_failures
+		WHERE account_id = ? AND folder = ? AND uid_validity = ? AND uid = ? AND code = ?)`,
+		f.run.AccountID, f.folder, f.validity, uid, IssueTooLarge).Scan(&known); err != nil {
 		return err
 	}
-	if err := f.count(Counters{Skipped: 1}); err != nil {
+	size := max(announced, f.e.MaxSize+1)
+	_, err := f.e.DB.ExecContext(f.ctx, `INSERT INTO sync_failures (account_id, folder, uid_validity, uid, attempts, code, given_up, size)
+		SELECT ?, ?, ?, ?, 0, ?, 0, ? WHERE `+connGuard+`
+		ON CONFLICT (account_id, folder, uid_validity, uid) DO UPDATE SET attempts = 0, code = excluded.code, given_up = 0, size = excluded.size`,
+		append([]any{f.run.AccountID, f.folder, f.validity, uid, IssueTooLarge, size}, f.connArgs()...)...)
+	if err != nil {
 		return err
 	}
-	if err := f.e.Runs.addIssue(f.ctx, f.run.ID, Issue{Folder: f.folder, UID: uid, Code: IssueTooLarge}); err != nil {
-		return err
+	if !known {
+		if err := f.count(Counters{Skipped: 1}); err != nil {
+			return err
+		}
+		if err := f.e.Runs.addIssue(f.ctx, f.run.ID, Issue{Folder: f.folder, UID: uid, Code: IssueTooLarge}); err != nil {
+			return err
+		}
 	}
 	if err := f.saveWatermarkAt(f.e.DB, f.watermarkWith(uid)); err != nil {
 		return err
@@ -560,11 +591,11 @@ func (f *folderSync) tooLarge(uid uint32) error {
 // refused records a message the server would not deliver; it is retried by
 // the next runs until maxAttempts, then given up (and stays reported).
 func (f *folderSync) refused(uid uint32) error {
-	attempts := f.retries[uid] + 1
+	attempts := f.retries[uid].attempts + 1
 	givenUp := attempts >= maxAttempts
 	_, err := f.e.DB.ExecContext(f.ctx, `INSERT INTO sync_failures (account_id, folder, uid_validity, uid, attempts, code, given_up)
 		SELECT ?, ?, ?, ?, ?, ?, ? WHERE `+connGuard+`
-		ON CONFLICT (account_id, folder, uid_validity, uid) DO UPDATE SET attempts = excluded.attempts, given_up = excluded.given_up`,
+		ON CONFLICT (account_id, folder, uid_validity, uid) DO UPDATE SET attempts = excluded.attempts, code = excluded.code, given_up = excluded.given_up, size = 0`,
 		append([]any{f.run.AccountID, f.folder, f.validity, uid, attempts, IssueFetchRefused, givenUp}, f.connArgs()...)...)
 	if err != nil {
 		return err
