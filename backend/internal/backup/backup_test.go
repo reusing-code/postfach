@@ -98,7 +98,13 @@ func sel(names ...string) []imapx.Selection {
 
 func (e *env) account(srv *imapfake.Server, folders []imapx.Selection) string {
 	e.t.Helper()
-	host, port := srv.Addr()
+	host, _ := srv.Addr()
+	return e.accountAt(srv, host, folders)
+}
+
+func (e *env) accountAt(srv *imapfake.Server, host string, folders []imapx.Selection) string {
+	e.t.Helper()
+	_, port := srv.Addr()
 	pw := imapfake.DefaultPassword
 	in := accounts.Input{Name: "Mail " + uuid.NewString()[:8], Host: host, Port: port, Username: imapfake.DefaultUser, Password: &pw, Folders: folders}
 	if err := in.Validate(true); err != nil {
@@ -1136,5 +1142,49 @@ func TestRunQueuedSkipsAccountWithoutFolders(t *testing.T) {
 	}
 	if len(srv.Commands()) != 0 {
 		t.Errorf("connected: %v", srv.Commands())
+	}
+}
+
+// TestConnGuardIgnoresHostCase: editing only the case of the host (which
+// keeps the sync state) must not make a running backup lose its writes.
+func TestConnGuardIgnoresHostCase(t *testing.T) {
+	srv, started, release := blockingServer(t, 1)
+	e := newEnv(t, srv, 1<<20)
+	acc := e.accountAt(srv, "localhost", sel("archive"))
+
+	done := make(chan Run)
+	go func() { done <- e.backup(context.WithoutCancel(t.Context()), acc) }()
+	<-started
+	_, port := srv.Addr()
+	in := accounts.Input{Name: "Mail", Host: "LOCALHOST", Port: port, Username: imapfake.DefaultUser, Folders: sel("archive")}
+	if err := in.Validate(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.accounts.Update(t.Context(), userID, acc, in); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	r := <-done
+	expectState(t, r, StateSucceeded, "")
+	if n := e.count("SELECT last_uid FROM folder_state WHERE account_id = ?", acc); n != 3 {
+		t.Errorf("last_uid = %d, want 3", n)
+	}
+	fetches := srv.BodyFetches()
+	r = e.backup(t.Context(), acc)
+	if folderState(r, "archive").State != FolderUnchanged || srv.BodyFetches() != fetches || r.Stored != 0 {
+		t.Errorf("second run: %+v", r.Counters)
+	}
+}
+
+func TestConnGuardIsASCIIOnly(t *testing.T) {
+	e := newEnv(t, nil, 1<<20)
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{{"Imap.Example.COM", "imap.example.com", 1}, {"\u212a.example", "k.example", 0}} {
+		var got int
+		if err := e.db.QueryRow("SELECT lower(?) = lower(?)", c.a, c.b).Scan(&got); err != nil || got != c.want {
+			t.Errorf("lower(%q) = lower(%q): %d (%v), want %d", c.a, c.b, got, err, c.want)
+		}
 	}
 }

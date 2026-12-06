@@ -229,8 +229,10 @@ type connKey struct {
 }
 
 // connGuard is the SQL condition "the account still has the run's
-// connection"; its arguments come from connArgs.
-const connGuard = "EXISTS (SELECT 1 FROM accounts WHERE id = ? AND host = ? AND port = ? AND username = ?)"
+// connection"; its arguments come from connArgs. The host is compared
+// ASCII-case-insensitively like accounts.sameHost (SQLite's lower() is
+// ASCII-only), so a case-only edit of the host does not silence the writes.
+const connGuard = "EXISTS (SELECT 1 FROM accounts WHERE id = ? AND lower(host) = lower(?) AND port = ? AND username = ?)"
 
 func (f *folderSync) connArgs() []any {
 	return []any{f.run.AccountID, f.conn.host, f.conn.port, f.conn.username}
