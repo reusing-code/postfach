@@ -142,7 +142,7 @@ Postfach takes over an existing Mailstore Home archive through its EML export.
 
 What the import does:
 
-- It walks `/import` recursively and imports every `*.eml` file (any case). Other files and symbolic links are ignored. Files larger than `MAX_MESSAGE_SIZE` are skipped.
+- It walks `/import` recursively and imports every `*.eml` file (any case). Other files and symbolic links are ignored. Files larger than `MAX_MESSAGE_SIZE` and empty files are skipped.
 - The messages go into a mailbox of kind **Import** named after `--account-label`; a later run with the same label adds to it. The directory structure becomes the folders (files directly in `/import` are in folder `/`), so the search's folder filter works as in Mailstore. Messages without a `Date` header are sorted by the file's time.
 - A message whose bytes are already archived (from IMAP or an earlier import) is not stored again; it only gets the import location.
 - **Import-only duplicate rule:** exports may re-encode a message, so for imports a file also counts as a duplicate when its non-empty `Message-ID`, its `Date` and its `From` address all equal those of a stored message. IMAP backups never use this rule. A consequence: a re-encoded export copy whose `Message-ID`, `Date` or `From` differs from its IMAP copy is kept as a separate message, and both show up in the search.

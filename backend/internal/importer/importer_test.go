@@ -20,6 +20,7 @@ type env struct {
 	db    *sql.DB
 	blobs *blobstore.Store
 	dir   string
+	data  string
 }
 
 const userEmail = "max@example.com"
@@ -39,7 +40,7 @@ func newEnv(t *testing.T) *env {
 	if _, err := sqlDB.Exec("INSERT INTO users (id, email, password_hash, created_at) VALUES ('u1', ?, 'x', 0)", userEmail); err != nil {
 		t.Fatal(err)
 	}
-	return &env{db: sqlDB, blobs: blobs, dir: t.TempDir()}
+	return &env{db: sqlDB, blobs: blobs, dir: t.TempDir(), data: data}
 }
 
 func (e *env) write(t *testing.T, rel, content string) string {
@@ -187,6 +188,29 @@ func TestImportSkipsLargeAndReportsFailures(t *testing.T) {
 	}
 }
 
+func TestImportSkipsEmptyFiles(t *testing.T) {
+	e := newEnv(t)
+	e.write(t, "empty.eml", "")
+	e.write(t, "ok.eml", mail("ok@x", "a@example.com", "Ok", "ok"))
+
+	sum, out := e.run(t, "M")
+	if sum != (Summary{Files: 2, Stored: 1, Skipped: 1}) {
+		t.Errorf("summary = %+v", sum)
+	}
+	if !strings.Contains(out, "skipped=1") {
+		t.Errorf("output %q", out)
+	}
+	if n := e.count(t, "SELECT count(*) FROM messages"); n != 1 {
+		t.Errorf("messages = %d", n)
+	}
+	if n := e.count(t, "SELECT count(*) FROM locations"); n != 1 {
+		t.Errorf("locations = %d", n)
+	}
+	if tmp, err := os.ReadDir(filepath.Join(e.data, "tmp")); err != nil || len(tmp) != 0 {
+		t.Errorf("staging files left: %d (%v)", len(tmp), err)
+	}
+}
+
 func TestImportUsesMtimeWithoutDate(t *testing.T) {
 	e := newEnv(t)
 	p := e.write(t, "nodate.eml", "From: a@example.com\r\nSubject: No date\r\n\r\nbody\r\n")
@@ -217,5 +241,23 @@ func TestImportRefusesBeforeWriting(t *testing.T) {
 		if n := e.count(t, "SELECT count(*) FROM "+table); n != 0 {
 			t.Errorf("%s = %d after refused imports", table, n)
 		}
+	}
+}
+
+func TestImportOnlyEmptyFilesAndRerun(t *testing.T) {
+	e := newEnv(t)
+	e.write(t, "a/empty.eml", "")
+	e.write(t, "b/UPPER.EML", "")
+	for range 2 {
+		sum, _ := e.run(t, "M")
+		if sum != (Summary{Files: 2, Skipped: 2}) {
+			t.Errorf("summary = %+v", sum)
+		}
+	}
+	if n := e.count(t, "SELECT count(*) FROM messages"); n != 0 {
+		t.Errorf("messages = %d", n)
+	}
+	if tmp, err := os.ReadDir(filepath.Join(e.data, "tmp")); err != nil || len(tmp) != 0 {
+		t.Errorf("staging files left: %d (%v)", len(tmp), err)
 	}
 }

@@ -50,6 +50,8 @@ func (s Summary) String() string {
 var (
 	ErrUnknownUser = errors.New("unknown user")
 	ErrBadDir      = errors.New("import directory is missing or unreadable")
+
+	errEmpty = errors.New("empty file")
 )
 
 // Run imports every *.eml file below Dir (case-insensitive, recursive,
@@ -115,7 +117,7 @@ func Run(ctx context.Context, sqlDB *sql.DB, blobs *blobstore.Store, opts Option
 		}
 		sum.Files++
 		switch outcome, err := importFile(ctx, root, blobs, ingester, user.ID, account.ID, p, opts.MaxSize); {
-		case errors.Is(err, blobstore.ErrTooLarge):
+		case errors.Is(err, blobstore.ErrTooLarge), errors.Is(err, errEmpty):
 			sum.Skipped++
 		case err != nil:
 			if ctx.Err() != nil {
@@ -152,9 +154,16 @@ func importFile(ctx context.Context, root *os.Root, blobs *blobstore.Store, inge
 	if info.Size() > maxSize {
 		return 0, blobstore.ErrTooLarge
 	}
+	if info.Size() == 0 {
+		return 0, errEmpty
+	}
 	st, err := blobs.Stage(f, maxSize)
 	if err != nil {
 		return 0, err
+	}
+	if st.Size == 0 {
+		blobs.Discard(st)
+		return 0, errEmpty
 	}
 	folder := path.Dir(p)
 	if folder == "." {
