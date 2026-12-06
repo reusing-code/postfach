@@ -165,3 +165,142 @@ describe("AccountDialog", () => {
     expect(onSubmit.mock.calls[0]).toEqual([{ name: "Private", enabled: true }])
   })
 })
+
+const triageAccount: Account = {
+  ...account,
+  triage: {
+    paperlessFolder: "Paperless",
+    kontorFolders: [{ id: "0a1b2c3d", label: "Kontor", folder: "Kontor/Inbox" }],
+    archivePattern: "archive/{year}",
+    trashFolder: "",
+  },
+}
+
+describe("AccountDialog triage settings", () => {
+  it("hides them while the LLM capability is off", async () => {
+    mockApi({ "GET /capabilities": { llm: false } })
+    renderDialog({ account: triageAccount })
+    await screen.findByLabelText("Name")
+    expect(screen.queryByText("Inbox triage")).toBeNull()
+  })
+
+  it("hides them when the capability cannot be read", async () => {
+    mockApi({})
+    renderDialog({ account: triageAccount })
+    await screen.findByLabelText("Name")
+    expect(screen.queryByText("Inbox triage")).toBeNull()
+  })
+
+  it("hides them for import accounts", async () => {
+    mockApi({ "GET /capabilities": { llm: true } })
+    renderDialog({ account: { ...triageAccount, kind: "import", triage: undefined } })
+    await screen.findByLabelText("Name")
+    expect(screen.queryByText("Inbox triage")).toBeNull()
+  })
+
+  it("shows them and sends them with the preserved target IDs", async () => {
+    mockApi({ "GET /capabilities": { llm: true } })
+    const { user, onSubmit } = renderDialog({ account: triageAccount })
+    expect(await screen.findByText("Inbox triage")).toBeInTheDocument()
+    expect(screen.getByLabelText("Paperless folder")).toHaveValue("Paperless")
+    expect(screen.getByLabelText("Label of Kontor folder 1")).toHaveValue("Kontor")
+    expect(screen.getByLabelText("Archive folder")).toHaveValue("archive/{year}")
+
+    await user.clear(screen.getByLabelText("Label of Kontor folder 1"))
+    await user.type(screen.getByLabelText("Label of Kontor folder 1"), "Kontor 2")
+    await user.type(screen.getByLabelText("Trash folder"), "Bin")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      triage: {
+        paperlessFolder: "Paperless",
+        kontorFolders: [{ id: "0a1b2c3d", label: "Kontor 2", folder: "Kontor/Inbox" }],
+        archivePattern: "archive/{year}",
+        trashFolder: "Bin",
+      },
+    })
+  })
+
+  it("omits them when the connection changed", async () => {
+    mockApi({ "GET /capabilities": { llm: true } })
+    const { user, onSubmit } = renderDialog({ account: triageAccount })
+    await screen.findByText("Inbox triage")
+    await user.clear(screen.getByLabelText("IMAP server"))
+    await user.type(screen.getByLabelText("IMAP server"), "other.example.com")
+    await user.type(screen.getByLabelText("Password"), "typed")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ host: "other.example.com" })
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("triage")
+  })
+
+  it("does not send them while the capability is off", async () => {
+    mockApi({ "GET /capabilities": { llm: false } })
+    const { user, onSubmit } = renderDialog({ account: triageAccount })
+    await screen.findByLabelText("Name")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("triage")
+  })
+
+  it("adds and removes Kontor folders, drops empty rows and asks for a missing label", async () => {
+    mockApi({ "GET /capabilities": { llm: true } })
+    const { user, onSubmit } = renderDialog({ account })
+    await screen.findByText("Inbox triage")
+    expect(screen.getByLabelText("Archive folder")).toHaveValue("archive/{year}")
+
+    await user.click(screen.getByRole("button", { name: "Add Kontor folder" }))
+    await user.click(screen.getByRole("button", { name: "Add Kontor folder" }))
+    expect(screen.getByLabelText("Label of Kontor folder 2")).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Folder of Kontor folder 1"), "Kontor")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(await screen.findByText("Enter a label for this folder.")).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    await user.type(screen.getByLabelText("Label of Kontor folder 1"), "Kontor")
+    await user.click(screen.getByRole("button", { name: "Remove Kontor folder 2" }))
+    expect(screen.queryByLabelText("Label of Kontor folder 2")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Add Kontor folder" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ triage: { kontorFolders: [{ label: "Kontor", folder: "Kontor" }] } })
+    const sent = onSubmit.mock.calls[0][0] as { triage: { kontorFolders: { id?: string }[] } }
+    expect(sent.triage.kontorFolders[0]).not.toHaveProperty("id")
+  })
+
+  it("limits Kontor folders to ten and validates the archive pattern", async () => {
+    mockApi({ "GET /capabilities": { llm: true } })
+    const { user, onSubmit } = renderDialog({ account })
+    await screen.findByText("Inbox triage")
+    for (let i = 0; i < 10; i++) await user.click(screen.getByRole("button", { name: "Add Kontor folder" }))
+    expect(screen.getByRole("button", { name: "Add Kontor folder" })).toBeDisabled()
+    for (let i = 10; i >= 1; i--) await user.click(screen.getByRole("button", { name: `Remove Kontor folder ${i}` }))
+
+    fireEvent.change(screen.getByLabelText("Archive folder"), { target: { value: "archive/{month}" } })
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(await screen.findByText("Use only {year} in braces.")).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it("suggests the loaded folders and shows the detected Trash folder", async () => {
+    mockApi({
+      "GET /capabilities": { llm: true },
+      "POST /accounts/folders": {
+        folders: [
+          { name: "INBOX", delimiter: "/", specialUse: [], selectable: true },
+          { name: "Papierkorb", delimiter: "/", specialUse: ["trash"], selectable: true },
+          { name: "Parent", delimiter: "/", specialUse: [], selectable: false },
+        ],
+      },
+    })
+    const { user, container } = renderDialog({ account })
+    await screen.findByText("Inbox triage")
+    expect(screen.getByLabelText("Trash folder")).toHaveAttribute("placeholder", "detected automatically")
+    await user.click(screen.getByRole("button", { name: "Load folders" }))
+    await waitFor(() => expect(screen.getByLabelText("Trash folder")).toHaveAttribute("placeholder", "Papierkorb"))
+    const options = [...container.ownerDocument.querySelectorAll("datalist option")].map((o) => o.getAttribute("value"))
+    expect(options).toContain("Papierkorb")
+    expect(options).not.toContain("Parent")
+  })
+})

@@ -156,6 +156,32 @@
       "usernameRequired": "Gib den Benutzernamen ein.",
       "passwordRequired": "Gib das Passwort ein.",
       "passwordRequiredForChange": "Server, Port, Sicherheit oder Benutzername wurden geändert: Gib das Passwort erneut ein."
+    },
+    "triage": {
+      "title": "Posteingangs-Triage",
+      "hint": "Ordner für die KI-gestützte Triage des Posteingangs. Postfach kopiert und verschiebt Mails erst, nachdem du einen Stapel bestätigst; Ordner, die es noch nicht gibt, werden dann angelegt.",
+      "paperless": "Paperless-Ordner",
+      "paperlessHint": "Der Ordner, den paperless-ngx überwacht. Hierhin kopierte Mails holt paperless ab.",
+      "kontor": "Kontor-Ordner",
+      "kontorHint": "Jedes Ziel hat eine Bezeichnung, die die KI wählen darf, und einen Ordner. Die KI sieht nur die Bezeichnungen, nie die Ordnernamen.",
+      "targetLabel": "Bezeichnung von Kontor-Ordner {{n}}",
+      "targetFolder": "Ordner von Kontor-Ordner {{n}}",
+      "removeTarget": "Kontor-Ordner {{n}} entfernen",
+      "addTarget": "Kontor-Ordner hinzufügen",
+      "labelPlaceholder": "Bezeichnung, z. B. Kontor",
+      "folderPlaceholder": "Ordnername",
+      "archivePattern": "Archiv-Ordner",
+      "archivePatternHint": "Wohin Mails abgelegt werden. {year} wird zum Jahr der Mail, z. B. archive/2025.",
+      "trash": "Papierkorb-Ordner",
+      "trashPlaceholder": "wird automatisch erkannt",
+      "trashHint": "Nur nötig, wenn der Server seinen Papierkorb nicht kennzeichnet. Löschen bedeutet immer: in den Papierkorb verschieben.",
+      "backupHint": "Führe die Triage vor einem Backup aus und wähle den Papierkorb- oder Junk-Ordner (oder einen übergeordneten Ordner mit \"Unterordner einbeziehen\") nicht fürs Backup aus, sonst landen gelöschte Mails trotzdem im Archiv.",
+      "validation": {
+        "labelRequired": "Gib eine Bezeichnung für diesen Ordner ein.",
+        "labelTooLong": "Die Bezeichnung ist zu lang (höchstens 50 Zeichen).",
+        "tooManyTargets": "Höchstens 10 Kontor-Ordner.",
+        "patternInvalid": "In geschweiften Klammern nur {year} verwenden."
+      }
     }
   },
   "runs": {

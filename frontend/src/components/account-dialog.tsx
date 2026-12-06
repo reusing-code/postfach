@@ -8,13 +8,15 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
+import { TriageSettingsFields } from "@/components/triage-settings-fields"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { useDialogSubmit } from "@/hooks/use-dialog-submit"
 import { useLoadFolders, useTestConnection } from "@/hooks/use-accounts"
+import { useCapabilities } from "@/hooks/use-capabilities"
 import { errorMessage } from "@/lib/error-codes"
-import { accountFormSchema, importAccountFormSchema } from "@/types/account"
-import type { Account, AccountFormData, AccountInput, ConnectionInput, ImportAccountInput } from "@/types/account"
+import { DEFAULT_ARCHIVE_PATTERN, accountFormSchema, importAccountFormSchema } from "@/types/account"
+import type { Account, AccountFormData, AccountInput, ConnectionInput, ImportAccountInput, TriageSettings } from "@/types/account"
 
 interface AccountDialogProps {
   open: boolean
@@ -33,6 +35,24 @@ function defaults(account?: Account | null): AccountFormData {
     password: "",
     enabled: account?.enabled ?? true,
     folders: account?.folders ?? [],
+    triage: {
+      paperlessFolder: account?.triage?.paperlessFolder ?? "",
+      kontorFolders: account?.triage?.kontorFolders ?? [],
+      archivePattern: account?.triage?.archivePattern || DEFAULT_ARCHIVE_PATTERN,
+      trashFolder: account?.triage?.trashFolder ?? "",
+    },
+  }
+}
+
+// The settings as sent: trimmed, without rows the user left empty.
+function triageInput(triage: AccountFormData["triage"]): TriageSettings {
+  return {
+    paperlessFolder: triage.paperlessFolder.trim(),
+    kontorFolders: triage.kontorFolders
+      .map((k) => ({ ...(k.id ? { id: k.id } : {}), label: k.label.trim(), folder: k.folder.trim() }))
+      .filter((k) => k.label !== "" || k.folder !== ""),
+    archivePattern: triage.archivePattern.trim(),
+    trashFolder: triage.trashFolder.trim(),
   }
 }
 
@@ -55,6 +75,7 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
   })
   const testConnection = useTestConnection()
   const folders = useLoadFolders()
+  const capabilities = useCapabilities()
   const { reset: resetTest } = testConnection
   const { reset: resetFolders } = folders
 
@@ -70,7 +91,7 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
   const handleSubmit = useDialogSubmit(onSubmit, onOpenChange)
 
   // The password is only sent when typed; an edit without one keeps the stored password.
-  function submit({ password, ...values }: AccountFormData) {
+  function submit({ password, triage, ...values }: AccountFormData) {
     if (isImport) {
       return handleSubmit({ name: values.name, enabled: values.enabled })
     }
@@ -82,7 +103,14 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
       form.setError("password", { message: "accounts.validation.passwordRequiredForChange" })
       return
     }
-    return handleSubmit({ ...values, ...(password ? { password } : {}) })
+    // Triage settings belong to the stored connection: after a change the
+    // server resets them, so they are only sent while the connection stays.
+    const withTriage = capabilities.llm && (!account || !connectionChanged(account, values))
+    return handleSubmit({
+      ...values,
+      ...(password ? { password } : {}),
+      ...(withTriage ? { triage: triageInput(triage) } : {}),
+    })
   }
 
   function connection(): ConnectionInput {
@@ -201,6 +229,20 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
                   </FormItem>
                 )} />
               </>
+            )}
+            {!isImport && capabilities.llm && (
+              <FormField control={form.control} name="triage" render={({ field, fieldState }) => {
+                const errors = fieldState.error as { kontorFolders?: { label?: { message?: string } }[]; archivePattern?: { message?: string } } | undefined
+                return (
+                  <TriageSettingsFields
+                    value={field.value}
+                    onChange={field.onChange}
+                    folders={folders.data}
+                    labelErrors={(errors?.kontorFolders ?? []).map((e) => translatedMessage(e?.label?.message))}
+                    patternError={translatedMessage(errors?.archivePattern?.message)}
+                  />
+                )
+              }} />
             )}
             <FormField control={form.control} name="enabled" render={({ field }) => (
               <FormItem className="flex items-center justify-between gap-4">

@@ -9,6 +9,25 @@ export interface FolderSelection {
   includeSubfolders: boolean
 }
 
+// A labelled folder mail can be copied to. The server assigns the id; send it
+// back to keep it, leave it out for a new target.
+export interface KontorTarget {
+  id?: string
+  label: string
+  folder: string
+}
+
+// Per-mailbox settings of inbox triage (IMAP accounts only).
+export interface TriageSettings {
+  paperlessFolder: string
+  kontorFolders: KontorTarget[]
+  archivePattern: string
+  trashFolder: string
+}
+
+export const DEFAULT_ARCHIVE_PATTERN = "archive/{year}"
+export const MAX_KONTOR_TARGETS = 10
+
 export interface Account {
   id: string
   kind: AccountKind
@@ -20,6 +39,7 @@ export interface Account {
   username: string
   hasPassword: boolean
   folders: FolderSelection[]
+  triage?: TriageSettings
   createdAt: string
   updatedAt: string
   backup?: BackupStatus
@@ -37,6 +57,9 @@ export interface AccountInput {
   username: string
   password?: string
   folders: FolderSelection[]
+  // Omitted: the server keeps the stored settings (or resets them when the
+  // connection changed).
+  triage?: TriageSettings
 }
 
 // Update body of an import account: only name and enabled.
@@ -77,6 +100,25 @@ export const accountFormSchema = z.object({
   password: z.string(),
   enabled: z.boolean(),
   folders: z.array(z.object({ name: z.string(), includeSubfolders: z.boolean() })),
+  triage: z.object({
+    paperlessFolder: z.string(),
+    kontorFolders: z
+      .array(
+        z
+          .object({
+            id: z.string().optional(),
+            label: z.string().trim().max(50, "accounts.triage.validation.labelTooLong"),
+            folder: z.string(),
+          })
+          .refine((k) => k.label !== "" || k.folder.trim() === "", { message: "accounts.triage.validation.labelRequired", path: ["label"] }),
+      )
+      .max(MAX_KONTOR_TARGETS, "accounts.triage.validation.tooManyTargets"),
+    archivePattern: z
+      .string()
+      .max(255, "accounts.triage.validation.patternInvalid")
+      .refine((v) => !v.replaceAll("{year}", "").match(/[{}]/), "accounts.triage.validation.patternInvalid"),
+    trashFolder: z.string(),
+  }),
 })
 
 export type AccountFormData = z.infer<typeof accountFormSchema>

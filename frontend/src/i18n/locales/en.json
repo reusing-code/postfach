@@ -156,6 +156,32 @@
       "usernameRequired": "Enter the username.",
       "passwordRequired": "Enter the password.",
       "passwordRequiredForChange": "The server, port, security or username changed: enter the password again."
+    },
+    "triage": {
+      "title": "Inbox triage",
+      "hint": "Folders for AI-assisted triage of the inbox. Postfach copies and moves mail only after you confirm a batch; folders that do not exist yet are created then.",
+      "paperless": "Paperless folder",
+      "paperlessHint": "The folder paperless-ngx watches. Mail copied here is picked up by paperless.",
+      "kontor": "Kontor folders",
+      "kontorHint": "Each target has a label the AI may choose and a folder. The AI only ever sees the labels, never the folder names.",
+      "targetLabel": "Label of Kontor folder {{n}}",
+      "targetFolder": "Folder of Kontor folder {{n}}",
+      "removeTarget": "Remove Kontor folder {{n}}",
+      "addTarget": "Add Kontor folder",
+      "labelPlaceholder": "Label, e.g. Kontor",
+      "folderPlaceholder": "Folder name",
+      "archivePattern": "Archive folder",
+      "archivePatternHint": "Where mail is filed away. {year} becomes the year of the mail, e.g. archive/2025.",
+      "trash": "Trash folder",
+      "trashPlaceholder": "detected automatically",
+      "trashHint": "Only needed when the server does not mark its Trash folder. Deleting always means moving to Trash.",
+      "backupHint": "Run triage before a backup, and do not select the Trash or Junk folder (or a parent with \"Include subfolders\") for backup, or trashed mail still reaches the archive.",
+      "validation": {
+        "labelRequired": "Enter a label for this folder.",
+        "labelTooLong": "The label is too long (50 characters at most).",
+        "tooManyTargets": "At most 10 Kontor folders.",
+        "patternInvalid": "Use only {year} in braces."
+      }
     }
   },
   "runs": {

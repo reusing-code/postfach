@@ -25,3 +25,7 @@ export const messageKeys = {
   detail: (id: number, remote: boolean) => ["messages", "detail", id, remote] as const,
   folders: () => ["messages", "folders"] as const,
 }
+
+export const capabilityKeys = {
+  all: ["capabilities"] as const,
+}
