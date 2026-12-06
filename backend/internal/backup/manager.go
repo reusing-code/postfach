@@ -45,6 +45,9 @@ type Manager struct {
 
 	// afterNewRun, when set by a test, runs after the run row is written.
 	afterNewRun func()
+	// afterPreCheck, when set by a test, runs between Start's first check
+	// and the reservation.
+	afterPreCheck func()
 }
 
 func NewManager(engine *Engine, accts *accounts.Store, runs *RunStore, logger *slog.Logger) *Manager {
@@ -76,6 +79,19 @@ func (m *Manager) Busy(accountID string) bool {
 	return state != ActivityIdle
 }
 
+// Reserve marks the account busy without a run, for an operation that must
+// not overlap a backup (deleting the mailbox). ok is false when the account
+// is queued or running; otherwise the caller must call release.
+func (m *Manager) Reserve(accountID string) (release func(), ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, busy := m.active[accountID]; busy {
+		return nil, false
+	}
+	m.active[accountID] = activity{state: ActivityQueued}
+	return func() { m.release(accountID) }, true
+}
+
 func (m *Manager) check(ctx context.Context, userID, accountID string) (accounts.Account, error) {
 	acc, err := m.accounts.Get(ctx, userID, accountID)
 	if err != nil {
@@ -103,6 +119,9 @@ func (m *Manager) Start(ctx context.Context, userID, accountID string, t Trigger
 	if _, err := m.check(ctx, userID, accountID); err != nil {
 		return "", err
 	}
+	if m.afterPreCheck != nil {
+		m.afterPreCheck()
+	}
 	m.mu.Lock()
 	if m.ctx == nil {
 		m.mu.Unlock()
@@ -122,6 +141,13 @@ func (m *Manager) Start(ctx context.Context, userID, accountID string, t Trigger
 	bgCtx, wg := m.ctx, m.wg
 	m.mu.Unlock()
 
+	// A delete that committed since the first check must answer not_found,
+	// not fail on the runs foreign key; one still running holds the
+	// reservation and was refused above.
+	if _, err := m.check(ctx, userID, accountID); err != nil {
+		m.release(accountID)
+		return "", err
+	}
 	run, err := m.newRun(ctx, userID, accountID, t)
 	if err != nil {
 		m.release(accountID)

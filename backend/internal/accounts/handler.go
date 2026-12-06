@@ -16,10 +16,13 @@ import (
 // ConnectTimeout bounds a connection test or folder listing.
 const ConnectTimeout = 30 * time.Second
 
-// BackupInfo adds backup state to accounts and tells whether one is busy
-// (implemented by the backup package; accounts does not import it).
+// BackupInfo adds backup state to accounts and reserves an account against
+// backups while it is deleted (implemented by the backup package; accounts
+// does not import it).
 type BackupInfo interface {
-	Busy(accountID string) bool
+	// Reserve fails when a backup of the account is queued or running;
+	// otherwise the caller must call release.
+	Reserve(accountID string) (release func(), ok bool)
 	Decorate(ctx context.Context, userID string, accs []Account) error
 }
 
@@ -153,15 +156,20 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.backup != nil && h.backup.Busy(id.String()) {
-		if _, err := h.store.Get(r.Context(), middleware.GetUserID(r.Context()), id.String()); err != nil {
+	userID := middleware.GetUserID(r.Context())
+	if h.backup != nil {
+		if _, err := h.store.Get(r.Context(), userID, id.String()); err != nil {
 			httputil.StoreError(h.logger, w, err)
 			return
 		}
-		httputil.WriteError(h.logger, w, http.StatusConflict, "backup_running", "a backup of this mailbox is running")
-		return
+		release, ok := h.backup.Reserve(id.String())
+		if !ok {
+			httputil.WriteError(h.logger, w, http.StatusConflict, "backup_running", "a backup of this mailbox is running")
+			return
+		}
+		defer release()
 	}
-	if err := h.store.Delete(r.Context(), middleware.GetUserID(r.Context()), id.String()); err != nil {
+	if err := h.store.Delete(r.Context(), userID, id.String()); err != nil {
 		httputil.StoreError(h.logger, w, err)
 		return
 	}

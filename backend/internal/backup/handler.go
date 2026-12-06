@@ -106,7 +106,7 @@ type Decorator struct {
 
 func NewDecorator(m *Manager, runs *RunStore) *Decorator { return &Decorator{manager: m, runs: runs} }
 
-func (d *Decorator) Busy(accountID string) bool { return d.manager.Busy(accountID) }
+func (d *Decorator) Reserve(accountID string) (func(), bool) { return d.manager.Reserve(accountID) }
 
 func (d *Decorator) Decorate(ctx context.Context, userID string, accs []accounts.Account) error {
 	last, err := d.runs.LastByAccount(ctx, userID)
