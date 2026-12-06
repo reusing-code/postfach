@@ -181,13 +181,46 @@ func TestBackupAPI(t *testing.T) {
 	expectStatus(t, a.request(t, http.MethodDelete, "/api/v1/accounts/"+acc.ID, token, ""), http.StatusNoContent)
 }
 
+func TestBackupAllSkipsMailboxesWithoutFolders(t *testing.T) {
+	srv := imapfake.New(t)
+	a := newIMAPApp(t, srv)
+	_, token := a.register(t, "a@example.com")
+	withFolders := a.createAccount(t, token, accountBody(srv, "With", imapfake.DefaultPassword, selectFolders("INBOX")))
+	empty := a.createAccount(t, token, accountBody(srv, "Empty", imapfake.DefaultPassword, `,"folders":[]`))
+
+	rec := a.request(t, http.MethodPost, "/api/v1/backup", token, "")
+	expectStatus(t, rec, http.StatusAccepted)
+	var resp struct {
+		Queued []string `json:"queued"`
+	}
+	decode(t, rec, &resp)
+	if len(resp.Queued) != 1 || resp.Queued[0] != withFolders.ID {
+		t.Fatalf("queued = %v, want only %s", resp.Queued, withFolders.ID)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for a.count(t, "SELECT count(*) FROM runs WHERE account_id = ? AND state <> 'running'", withFolders.ID) < 1 || !a.backupIdle(t, token, withFolders.ID) {
+		if time.Now().After(deadline) {
+			t.Fatal("run did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := a.count(t, "SELECT count(*) FROM runs WHERE account_id = ?", empty.ID); n != 0 {
+		t.Errorf("folderless mailbox has %d runs", n)
+	}
+
+	r := a.waitRun(t, token, a.startBackup(t, token, empty.ID))
+	if r.State != "failed" || r.ErrorCode != "no_folders" {
+		t.Errorf("manual run = %s %s, want failed no_folders", r.State, r.ErrorCode)
+	}
+}
+
 func TestBackupAllAndIsolation(t *testing.T) {
 	srv := imapfake.New(t)
 	a := newIMAPApp(t, srv)
 	user, tokenA := a.register(t, "a@example.com")
 	_, tokenB := a.register(t, "b@example.com")
-	one := a.createAccount(t, tokenA, accountBody(srv, "One", imapfake.DefaultPassword, ""))
-	two := a.createAccount(t, tokenA, accountBody(srv, "Two", imapfake.DefaultPassword, ""))
+	one := a.createAccount(t, tokenA, accountBody(srv, "One", imapfake.DefaultPassword, selectFolders("INBOX")))
+	two := a.createAccount(t, tokenA, accountBody(srv, "Two", imapfake.DefaultPassword, selectFolders("INBOX")))
 	a.createAccount(t, tokenA, accountBody(srv, "Off", imapfake.DefaultPassword, `,"enabled":false`))
 	imported := insertImportAccount(t, a, user.ID, "Mailstore")
 

@@ -107,6 +107,7 @@
     "enabledFor": "Back up {{name}}",
     "folderCount_one": "{{count}} folder",
     "folderCount_other": "{{count}} folders",
+    "noFolders": "No folders selected – not backed up automatically",
     "gmailHint": "For Gmail use imap.gmail.com, port 993, TLS and an app password (needs 2-step verification and IMAP enabled).",
     "testConnection": "Test connection",
     "loadFolders": "Load folders",

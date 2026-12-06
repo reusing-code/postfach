@@ -50,6 +50,20 @@ describe("AccountsPage", () => {
     expect(screen.getAllByText("2 folders").length).toBeGreaterThan(0)
   })
 
+  it("shows a hint for an enabled mailbox without folders", async () => {
+    const hint = "No folders selected – not backed up automatically"
+    const empty: Account = { ...imapAccount, folders: [] }
+    mockApi({ "GET /accounts": { items: [empty] } })
+    const first = renderWithRouter(<AccountsPage />)
+    expect((await screen.findAllByText(hint)).length).toBeGreaterThan(0)
+    first.unmount()
+
+    mockApi({ "GET /accounts": { items: [imapAccount, importAccount, { ...empty, id: "acc-3", name: "Off", enabled: false }] } })
+    renderWithRouter(<AccountsPage />)
+    expect((await screen.findAllByText("Private")).length).toBeGreaterThan(0)
+    expect(screen.queryByText(hint)).toBeNull()
+  })
+
   it("asks before deleting", async () => {
     const api = mockApi({ "GET /accounts": { items: [imapAccount] }, "DELETE /accounts/acc-1": undefined })
     const { user } = renderWithRouter(<AccountsPage />)

@@ -107,6 +107,7 @@
     "enabledFor": "{{name}} sichern",
     "folderCount_one": "{{count}} Ordner",
     "folderCount_other": "{{count}} Ordner",
+    "noFolders": "Keine Ordner ausgewählt – wird nicht automatisch gesichert",
     "gmailHint": "Für Gmail: imap.gmail.com, Port 993, TLS und ein App-Passwort (erfordert Bestätigung in zwei Schritten und aktiviertes IMAP).",
     "testConnection": "Verbindung testen",
     "loadFolders": "Ordner laden",

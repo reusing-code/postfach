@@ -76,18 +76,18 @@ func (m *Manager) Busy(accountID string) bool {
 	return state != ActivityIdle
 }
 
-func (m *Manager) check(ctx context.Context, userID, accountID string) error {
+func (m *Manager) check(ctx context.Context, userID, accountID string) (accounts.Account, error) {
 	acc, err := m.accounts.Get(ctx, userID, accountID)
 	if err != nil {
-		return err
+		return accounts.Account{}, err
 	}
 	switch {
 	case acc.Kind != accounts.KindIMAP:
-		return ErrNotIMAP
+		return accounts.Account{}, ErrNotIMAP
 	case !acc.Enabled:
-		return ErrDisabled
+		return accounts.Account{}, ErrDisabled
 	}
-	return nil
+	return acc, nil
 }
 
 func (m *Manager) newRun(ctx context.Context, userID, accountID string, t Trigger) (*Run, error) {
@@ -100,7 +100,7 @@ func (m *Manager) newRun(ctx context.Context, userID, accountID string, t Trigge
 
 // Start creates a run for one account and runs it in the background.
 func (m *Manager) Start(ctx context.Context, userID, accountID string, t Trigger) (string, error) {
-	if err := m.check(ctx, userID, accountID); err != nil {
+	if _, err := m.check(ctx, userID, accountID); err != nil {
 		return "", err
 	}
 	m.mu.Lock()
@@ -152,8 +152,8 @@ func (m *Manager) Start(ctx context.Context, userID, accountID string, t Trigger
 	return run.ID, nil
 }
 
-// StartAll queues every enabled IMAP account of the user that is not busy
-// and backs them up one after the other.
+// StartAll queues every enabled IMAP account of the user that has at least
+// one selected folder and is not busy, and backs them up one after the other.
 func (m *Manager) StartAll(ctx context.Context, userID string, t Trigger) ([]string, error) {
 	list, err := m.accounts.List(ctx, userID)
 	if err != nil {
@@ -168,8 +168,13 @@ func (m *Manager) StartAll(ctx context.Context, userID string, t Trigger) ([]str
 		return nil, m.ctx.Err()
 	}
 	queued := []string{}
+	skipped := 0
 	for _, acc := range list {
 		if acc.Kind != accounts.KindIMAP || !acc.Enabled {
+			continue
+		}
+		if len(acc.Folders) == 0 {
+			skipped++
 			continue
 		}
 		if _, busy := m.active[acc.ID]; busy {
@@ -177,6 +182,9 @@ func (m *Manager) StartAll(ctx context.Context, userID string, t Trigger) ([]str
 		}
 		m.active[acc.ID] = activity{state: ActivityQueued}
 		queued = append(queued, acc.ID)
+	}
+	if skipped > 0 {
+		m.logger.Debug("mailboxes without folders skipped", "user_id", userID, "count", skipped)
 	}
 	if len(queued) == 0 {
 		return queued, nil
@@ -198,8 +206,8 @@ func (m *Manager) StartAll(ctx context.Context, userID string, t Trigger) ([]str
 
 func (m *Manager) runQueued(ctx context.Context, userID, accountID string, t Trigger) {
 	defer m.release(accountID)
-	// The account may have been disabled or deleted while queued.
-	if err := m.check(ctx, userID, accountID); err != nil {
+	// The account may have been disabled, deleted or emptied of folders while queued.
+	if acc, err := m.check(ctx, userID, accountID); err != nil || len(acc.Folders) == 0 {
 		return
 	}
 	run, err := m.newRun(ctx, userID, accountID, t)
@@ -222,8 +230,8 @@ func (m *Manager) release(accountID string) {
 // UserLister lists the IDs of all users (for the scheduler).
 type UserLister func(ctx context.Context) ([]string, error)
 
-// Scheduler starts "back up all" for every user at a fixed interval. Busy
-// accounts are skipped by StartAll.
+// Scheduler starts "back up all" for every user at a fixed interval. StartAll
+// skips busy accounts and mailboxes without a selected folder.
 type Scheduler struct {
 	manager  *Manager
 	users    UserLister

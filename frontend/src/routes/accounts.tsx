@@ -194,6 +194,13 @@ function AccountName({ account }: { account: Account }) {
 function FolderCount({ account }: { account: Account }) {
   const { t } = useTranslation()
   if (account.kind === "import") return <span className="text-sm text-muted-foreground">–</span>
+  if (account.enabled && account.folders.length === 0) {
+    return (
+      <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400 whitespace-normal">
+        {t("accounts.noFolders")}
+      </Badge>
+    )
+  }
   return <span className="text-sm text-muted-foreground">{t("accounts.folderCount", { count: account.folders.length })}</span>
 }
 

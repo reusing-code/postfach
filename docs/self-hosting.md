@@ -89,6 +89,7 @@ Add mailboxes in the web UI under **Mailboxes → Add mailbox**: name, IMAP serv
 - The password is stored encrypted and never shown again; leave the field empty when editing to keep it. The stored password is only used for the stored server, port, security and username: change any of them and you must enter the password again (so a stolen session cannot send it elsewhere).
 - Changing the server, port or username makes the next backup read every folder from the start, as for a new mailbox; messages already archived are recognised and not stored twice.
 - **Test connection** and **Load folders** make the server connect to the host and port a signed-in user enters. With sign-up closed after the first user, that is only you.
+- A mailbox without a selected folder is skipped by **Back up all** and the schedule (the mailboxes list says so); **Back up now** reports `no_folders`.
 - A disabled mailbox is skipped by "Back up all" and the schedule. Deleting a mailbox removes its settings, its backup history and the messages no other mailbox holds.
 
 ### Gmail
@@ -114,7 +115,7 @@ A backup copies every new message of the selected folders into the archive:
 - **Resumable:** each message is committed on its own, and the folder's position only advances after the commit. A dropped connection or a stopped server loses at most the message in transfer; the next run continues there. Runs that were running when the server stopped are shown as `interrupted`.
 - **Problems are reported, not fatal:** messages larger than `MAX_MESSAGE_SIZE` are skipped and listed (and not fetched again, even after raising the limit); a message the server refuses to deliver, or leaves out of its answer, is counted as failed, tried again by the next two runs and then given up (the messages after it are not downloaded again); a missing folder is reported; a connection error fails that folder and the next folder reconnects. The run history (newest 100 runs per mailbox) shows the counters and every issue.
 - **Retention:** mail deleted or moved on the server stays in Postfach. Only deleting a mailbox in Postfach removes mail, and only messages no other mailbox (or import) holds.
-- Backups start by hand (**Back up now** per mailbox, **Back up all**) or every `BACKUP_INTERVAL`. A mailbox never has two runs at once. A mailbox without any selected folder fails its runs with `no_folders`. On shutdown, running backups stop at a message boundary; the server waits up to 15 s for them.
+- Backups start by hand (**Back up now** per mailbox, **Back up all**) or every `BACKUP_INTERVAL`. A mailbox never has two runs at once. "Back up all" and the schedule skip a mailbox without any selected folder; **Back up now** on it fails with `no_folders`. On shutdown, running backups stop at a message boundary; the server waits up to 15 s for them.
 
 ## Importing a Mailstore Home archive
 

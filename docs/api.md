@@ -125,7 +125,7 @@ Connection errors are `422 {"error", "code"}` with a fixed message; the server's
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/accounts/{id}/backup` | Start a backup of one mailbox in the background → `202 {runId}` |
-| POST | `/backup` | Back up all enabled IMAP mailboxes of the user, one after the other → `202 {queued: [accountId]}` (mailboxes already queued or running are left out) |
+| POST | `/backup` | Back up all enabled IMAP mailboxes of the user that have at least one selected folder, one after the other → `202 {queued: [accountId]}` (mailboxes already queued or running, and mailboxes without a selected folder, are left out) |
 | GET | `/accounts/{id}/runs` | `{items: [Run]}`, the newest 50 runs first (without folders and issues); an import account has none |
 | GET | `/runs/{runId}` | `Run` with `folders` and `issues` |
 
@@ -146,7 +146,7 @@ Start errors: `404 not_found` (unknown or another user's mailbox), `409 backup_r
 
 - `trigger`: `manual`, `all` ("back up all") or `schedule` (`BACKUP_INTERVAL`).
 - `state`: `running`; `succeeded` (every folder done, nothing failed; skipped `too_large` messages do not count as problems); `partial` (at least one folder done, but a folder failed or is missing, or a message failed); `failed` (no folder could be backed up, or the login failed; `errorCode` says why); `interrupted` (the server stopped during the run; the next run continues where it stopped).
-- `errorCode`: the first problem of the run: a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `timeout`, `protocol_error`), `folder_missing`, `no_folders` (no folder is selected; the run fails without connecting), `credentials_unreadable`, `not_found`/`not_imap` (the mailbox was deleted or is no IMAP mailbox), or `internal_error` (database or disk on the Postfach side); empty for a clean run. Folders failed by a server stop have `interrupted`.
+- `errorCode`: the first problem of the run: a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `timeout`, `protocol_error`), `folder_missing`, `no_folders` (no folder is selected; only a manual start can produce it, "back up all" and the schedule skip such mailboxes; the run fails without connecting), `credentials_unreadable`, `not_found`/`not_imap` (the mailbox was deleted or is no IMAP mailbox), or `internal_error` (database or disk on the Postfach side); empty for a clean run. Folders failed by a server stop have `interrupted`.
 - Counters: `seen` new messages (UIDs above the folder's watermark, plus retries), `fetched` bodies downloaded, `stored` new in the archive, `duplicates` downloaded but already archived (same bytes, e.g. moved between folders), `skipped` larger than `MAX_MESSAGE_SIZE`, `failed` refused by the server, `bytes` downloaded.
 - Folder `state`: `running`, `done`, `skipped_unchanged` (nothing new since the last run), `failed` (with a connection code, or `interrupted`), `missing` (`folder_missing`: the selected folder does not exist).
 - `issues` (at most 200 per run): `too_large` (skipped), `fetch_refused` (the server refused to deliver the message or left it out of its answer although it still exists; it is tried again by the next two runs), `given_up` (refused on the third try; not tried again).

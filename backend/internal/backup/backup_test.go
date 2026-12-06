@@ -1062,3 +1062,79 @@ func TestLogsCarryNoPrivateData(t *testing.T) {
 		}
 	}
 }
+
+func TestStartAllSkipsMailboxesWithoutFolders(t *testing.T) {
+	srv := imapfake.New(t)
+	e := newEnv(t, srv, 1<<20)
+	normal := e.account(srv, sel("INBOX"))
+	empty := e.account(srv, nil)
+	m := NewManager(e.engine, e.accounts, e.runs, slog.New(slog.DiscardHandler))
+	var wg sync.WaitGroup
+	m.Bind(t.Context(), &wg)
+
+	queued, err := m.StartAll(t.Context(), userID, TriggerAll)
+	if err != nil || !slices.Equal(queued, []string{normal}) {
+		t.Fatalf("StartAll = %v, %v; want only %s", queued, err, normal)
+	}
+	wg.Wait()
+	if n := e.count("SELECT count(*) FROM runs WHERE account_id = ?", empty); n != 0 {
+		t.Errorf("folderless mailbox has %d runs", n)
+	}
+	if state, _ := m.Active(empty); state != ActivityIdle {
+		t.Errorf("folderless mailbox is %s", state)
+	}
+	if n := e.count("SELECT count(*) FROM runs WHERE account_id = ? AND trigger = 'all'", normal); n != 1 {
+		t.Errorf("normal mailbox has %d all runs, want 1", n)
+	}
+}
+
+func TestSchedulerSkipsMailboxesWithoutFolders(t *testing.T) {
+	srv := imapfake.New(t)
+	e := newEnv(t, srv, 1<<20)
+	normal := e.account(srv, sel("INBOX"))
+	empty := e.account(srv, nil)
+	m := NewManager(e.engine, e.accounts, e.runs, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	m.Bind(ctx, &wg)
+
+	users := func(context.Context) ([]string, error) { return []string{userID}, nil }
+	NewScheduler(m, users, 50*time.Millisecond, slog.New(slog.DiscardHandler)).Start(ctx, &wg)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if e.count("SELECT count(*) FROM runs WHERE account_id = ? AND trigger = 'schedule' AND state = 'succeeded'", normal) >= 2 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if e.count("SELECT count(*) FROM runs WHERE account_id = ? AND trigger = 'schedule'", normal) < 2 {
+		t.Error("scheduler did not back up the mailbox with folders repeatedly")
+	}
+	cancel()
+	wg.Wait()
+	if n := e.count("SELECT count(*) FROM runs WHERE account_id = ?", empty); n != 0 {
+		t.Errorf("scheduler started %d runs of a folderless mailbox", n)
+	}
+}
+
+func TestRunQueuedSkipsAccountWithoutFolders(t *testing.T) {
+	srv := imapfake.New(t)
+	e := newEnv(t, srv, 1<<20)
+	acc := e.account(srv, sel("INBOX"))
+	m := NewManager(e.engine, e.accounts, e.runs, slog.New(slog.DiscardHandler))
+	m.active[acc] = activity{state: ActivityQueued}
+	if _, err := e.db.Exec("UPDATE accounts SET folders_json = '[]' WHERE id = ?", acc); err != nil {
+		t.Fatal(err)
+	}
+
+	m.runQueued(t.Context(), userID, acc, TriggerAll)
+	if n := e.count("SELECT count(*) FROM runs WHERE account_id = ?", acc); n != 0 {
+		t.Errorf("runs = %d, want 0", n)
+	}
+	if m.Busy(acc) {
+		t.Error("account still reserved")
+	}
+	if len(srv.Commands()) != 0 {
+		t.Errorf("connected: %v", srv.Commands())
+	}
+}
