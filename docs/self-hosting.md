@@ -46,8 +46,18 @@ All settings are environment variables, validated at startup. An invalid value s
 | `TRUST_PROXY` | `false` | Take the client IP from `X-Real-IP` / `X-Forwarded-For` (for the rate limit). Enable only behind a reverse proxy that sets these headers |
 | `MAX_MESSAGE_SIZE` | `104857600` (100 MiB) | Largest message a backup or import stores, in bytes, 1048576 (1 MiB) to 1073741824 (1 GiB); larger ones are skipped and listed. The skip is remembered: after you raise the limit, the next backup fetches those messages once, and a message still over the limit is not looked at again. Skips recorded by Postfach 0.3.0 or earlier are not remembered, see [Backups](#backups) |
 | `BACKUP_INTERVAL` | `0` (off) | Run "back up all" for every user at this interval (Go duration: `0`, or at least `5m`, e.g. `24h`); mailboxes whose backup is still running are skipped |
+| `LLM_BASE_URL` | unset (feature off) | Base URL of an OpenAI-compatible endpoint (absolute http(s) URL, e.g. `https://api.openai.com/v1`); Postfach calls `POST {LLM_BASE_URL}/chat/completions` with a strict JSON schema. Unset turns inbox triage off: the UI hides it and its API answers `503 llm_disabled` |
+| `LLM_MODEL` | unset | Model name; required with `LLM_BASE_URL` |
+| `LLM_API_KEY` | unset | Bearer key for the endpoint; optional (a local server may not need one) |
+| `LLM_TIMEOUT` | `60s` | Timeout of one LLM call (Go duration, > 0) |
 
 **`ENCRYPTION_KEY`** encrypts the mailbox passwords in the database. Keep it together with your backups of the data directory: without it the stored passwords cannot be decrypted, and every mailbox needs its password entered again (connection tests and backups report `credentials_unreadable`). Postfach does not encrypt the mail itself; use disk encryption for that.
+
+### LLM endpoint and the data sent to it
+
+The LLM settings are for the opt-in inbox triage feature and are off by default; with `LLM_BASE_URL` unset nothing is ever sent anywhere. `LLM_MODEL` or `LLM_API_KEY` without `LLM_BASE_URL`, a `LLM_BASE_URL` without `LLM_MODEL`, a base URL that is not an absolute http(s) URL and a non-positive `LLM_TIMEOUT` stop the server at startup. The startup log says `llm enabled` or `llm disabled` and never shows the URL, model or key.
+
+When the feature is used, the endpoint receives, for each inbox mail being triaged: the sender's name and address, the subject, the date, the file names and content types of the attachments, and a plain-text excerpt of at most 2000 characters of the body. It does not receive recipients (To, Cc, Bcc), other headers, mail HTML, folder names or attachment content. Use an endpoint you trust with this data. Prompts and answers are never logged, and error messages returned to the web UI never contain text of the endpoint.
 
 ## Reverse proxy
 

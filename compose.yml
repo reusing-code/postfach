@@ -21,6 +21,13 @@ services:
       # - BACKUP_INTERVAL=24h
       # Largest message stored (default 100 MiB); larger ones are skipped:
       # - MAX_MESSAGE_SIZE=104857600
+      # Inbox triage (off unless the base URL is set). The endpoint receives
+      # sender, subject, date, attachment names and a 2000-character excerpt
+      # of each triaged mail, see docs/self-hosting.md:
+      # - LLM_BASE_URL=https://api.openai.com/v1
+      # - LLM_MODEL=gpt-4o-mini
+      # - LLM_API_KEY=${LLM_API_KEY}
+      # - LLM_TIMEOUT=60s
 
 volumes:
   app-data:

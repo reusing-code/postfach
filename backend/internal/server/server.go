@@ -27,6 +27,7 @@ import (
 	"github.com/reusing-code/postfach/backend/internal/export"
 	"github.com/reusing-code/postfach/backend/internal/httputil"
 	"github.com/reusing-code/postfach/backend/internal/imapx"
+	"github.com/reusing-code/postfach/backend/internal/llm"
 	"github.com/reusing-code/postfach/backend/internal/messages"
 	"github.com/reusing-code/postfach/backend/internal/middleware"
 	"github.com/reusing-code/postfach/backend/internal/version"
@@ -37,6 +38,7 @@ type Server struct {
 	logger *slog.Logger
 	db     *sql.DB
 	dialer imapx.Dialer
+	llm    llm.Extractor
 }
 
 type Option func(*Server)
@@ -44,10 +46,15 @@ type Option func(*Server)
 // WithIMAPDialer replaces the IMAP dialer (tests: the fake server's root CA).
 func WithIMAPDialer(d imapx.Dialer) Option { return func(s *Server) { s.dialer = d } }
 
+// WithLLM replaces the LLM client built from the config (tests).
+func WithLLM(ex llm.Extractor) Option { return func(s *Server) { s.llm = ex } }
+
 // New builds the server on an open database; the caller closes it after Run
 // returns.
 func New(cfg config.Config, logger *slog.Logger, sqlDB *sql.DB, opts ...Option) *Server {
-	s := &Server{cfg: cfg, logger: logger, db: sqlDB}
+	s := &Server{cfg: cfg, logger: logger, db: sqlDB, llm: llm.New(llm.Config{
+		BaseURL: cfg.LLMBaseURL, Model: cfg.LLMModel, APIKey: cfg.LLMAPIKey, Timeout: cfg.LLMTimeout,
+	})}
 	for _, o := range opts {
 		o(s)
 	}
@@ -82,6 +89,11 @@ func (s *Server) buildApp() (*app, error) {
 	svc, err := s.buildServices()
 	if err != nil {
 		return nil, err
+	}
+	if s.llm.Enabled() {
+		s.logger.Info("llm enabled")
+	} else {
+		s.logger.Info("llm disabled")
 	}
 	handler, patterns := s.buildRoutes(svc)
 	background := &sync.WaitGroup{}
@@ -173,6 +185,7 @@ func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	apiMux := newAPIMux()
 	apiMux.HandleFunc("GET /api/v1/auth/me", authHandler.Me)
 	apiMux.HandleFunc("PUT /api/v1/settings/password", authHandler.ChangePassword)
+	apiMux.HandleFunc("GET /api/v1/capabilities", s.capabilities)
 
 	accountsHandler := accounts.NewHandler(svc.accounts, s.dialer, s.logger)
 	accountsHandler.SetBackupInfo(backup.NewDecorator(svc.manager, svc.runs))

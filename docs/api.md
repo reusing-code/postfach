@@ -42,6 +42,7 @@ Backup runs carry their own `errorCode` (see [Backups](#backups)).
 | GET | `/readyz` | Readiness: `200 {"status":"ok"}` when the database answers and the data directory is writable, else `503` |
 | GET | `/metrics` | Prometheus metrics (HTTP, Go runtime, archive and backup metrics; see [self-hosting](self-hosting.md#health-metrics-and-logs)) |
 | GET | `/api/version` | `{"version", "commit"?, "buildDate"?}` |
+| GET | `/capabilities` | Protected. `{"llm": bool}`: whether an LLM endpoint is configured (`LLM_BASE_URL`); the web UI shows the AI features only when it is `true` |
 
 ## Authentication
 

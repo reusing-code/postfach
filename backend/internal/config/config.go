@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -44,7 +45,16 @@ type Config struct {
 	MaxMessageSize int64 `env:"MAX_MESSAGE_SIZE" envDefault:"104857600"`
 	// "Back up all" for every user at this interval; 0 disables it.
 	BackupInterval time.Duration `env:"BACKUP_INTERVAL" envDefault:"0"`
+
+	// OpenAI-compatible endpoint for inbox triage; an empty base URL turns
+	// the feature off.
+	LLMBaseURL string        `env:"LLM_BASE_URL"`
+	LLMModel   string        `env:"LLM_MODEL"`
+	LLMAPIKey  string        `env:"LLM_API_KEY"`
+	LLMTimeout time.Duration `env:"LLM_TIMEOUT" envDefault:"60s"`
 }
+
+func (c Config) LLMEnabled() bool { return c.LLMBaseURL != "" }
 
 const (
 	MinMaxMessageSize = 1 << 20
@@ -130,7 +140,26 @@ func (c Config) validate() error {
 	default:
 		return errors.New("LOG_LEVEL must be debug, info, warn or error")
 	}
+	return c.validateLLM()
+}
+
+func (c Config) validateLLM() error {
+	switch {
+	case !c.LLMEnabled() && (c.LLMModel != "" || c.LLMAPIKey != ""):
+		return errors.New("LLM_MODEL or LLM_API_KEY is set but LLM_BASE_URL is not")
+	case c.LLMEnabled() && c.LLMModel == "":
+		return errors.New("LLM_BASE_URL is set but LLM_MODEL is not")
+	case c.LLMEnabled() && !isHTTPURL(c.LLMBaseURL):
+		return errors.New("LLM_BASE_URL must be an absolute http(s) URL")
+	case c.LLMEnabled() && c.LLMTimeout <= 0:
+		return errors.New("LLM_TIMEOUT must be positive")
+	}
 	return nil
+}
+
+func isHTTPURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // sanitize turns an env parse error into one that names the variables only.

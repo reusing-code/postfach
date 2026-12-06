@@ -58,6 +58,7 @@ Postfach is a self-hosted personal email archive (a Mailstore Home replacement).
 - **Backup:** strictly read-only IMAP (`EXAMINE`, `UID SEARCH`, `UID FETCH BODY.PEEK[]`), incremental per folder by `UIDVALIDITY`/UID watermark, bodies streamed to staged files, one transaction per message; runs are started by hand, by "back up all" or by `BACKUP_INTERVAL`, and kept as history.
 - **Import:** `postfach import-eml` walks an EML export into an import mailbox through the same ingest and dedup, plus the import-only duplicate rule.
 - **Search:** SQLite FTS5 over subject, addresses, body text and attachment names; user input is always translated into quoted terms.
+- **LLM (optional):** `LLM_BASE_URL`/`LLM_MODEL`/`LLM_API_KEY`/`LLM_TIMEOUT` configure an OpenAI-compatible endpoint (`internal/llm`); unset, the feature is off and `GET /api/v1/capabilities` reports `{"llm": false}`. Prompts and answers are private data and never logged.
 - **Export:** a user downloads the whole archive or one mailbox as a `.tar.gz` (each message once as `.eml`, a `manifest.json` with every location, `ERRORS.txt` for unreadable files), streamed from the blob store without temp files; the browser follows a link with a single-use ticket instead of the session token.
 - **Message view:** the server sanitises HTML (bluemonday + a post-pass for images and links), the SPA shows it in a sandboxed `srcdoc` iframe with its own CSP, remote images are blocked until a per-message opt-in, attachments are always downloads.
 
@@ -84,7 +85,7 @@ All routes use `rootRoute` as parent with full paths (flat structure). Every rou
 
 ## Privacy rules
 
-Postfach stores private mail. Logs may contain IDs (user, account, run, message row), counts, durations, error codes and folder *indexes*. Logs must never contain passwords, tokens, mail addresses, usernames, hosts, folder names, subjects, bodies, file names, search queries or IMAP server text. The HTTP access log records the path without the query string. Metric labels never contain account names, hosts or addresses. Error messages returned to clients use fixed codes and never echo credentials or server text. Tests that touch private data use canary strings and assert their absence from captured logs.
+Postfach stores private mail. Logs may contain IDs (user, account, run, message row), counts, durations, error codes and folder *indexes*. Logs must never contain passwords, tokens, mail addresses, usernames, hosts, folder names, subjects, bodies, file names, search queries or IMAP server text. The HTTP access log records the path without the query string. Metric labels never contain account names, hosts or addresses. Error messages returned to clients use fixed codes and never echo credentials or server text. LLM prompts, answers and endpoint error text are private too and never logged or returned to clients. Tests that touch private data use canary strings and assert their absence from captured logs.
 
 ## Git workflow
 

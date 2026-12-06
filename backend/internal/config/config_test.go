@@ -172,3 +172,52 @@ func TestLoadBackupSettings(t *testing.T) {
 		t.Fatalf("cfg = %v %d, %v", cfg.BackupInterval, cfg.MaxMessageSize, err)
 	}
 }
+
+func TestLoadLLM(t *testing.T) {
+	setRequired(t)
+	cfg, err := Load()
+	if err != nil || cfg.LLMEnabled() || cfg.LLMTimeout != time.Minute {
+		t.Fatalf("defaults: %+v, %v", cfg, err)
+	}
+
+	t.Setenv("LLM_BASE_URL", "https://llm.example.com/v1")
+	t.Setenv("LLM_MODEL", "some-model")
+	t.Setenv("LLM_API_KEY", "key")
+	t.Setenv("LLM_TIMEOUT", "90s")
+	cfg, err = Load()
+	if err != nil || !cfg.LLMEnabled() || cfg.LLMModel != "some-model" || cfg.LLMAPIKey != "key" || cfg.LLMTimeout != 90*time.Second {
+		t.Fatalf("enabled: %+v, %v", cfg, err)
+	}
+}
+
+func TestLoadLLMValidation(t *testing.T) {
+	const canary = "canary-llm-value"
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"model without base URL", map[string]string{"LLM_MODEL": canary}, "LLM_MODEL or LLM_API_KEY is set but LLM_BASE_URL is not"},
+		{"key without base URL", map[string]string{"LLM_API_KEY": canary}, "LLM_MODEL or LLM_API_KEY is set but LLM_BASE_URL is not"},
+		{"base URL without model", map[string]string{"LLM_BASE_URL": "https://llm.example.com"}, "LLM_BASE_URL is set but LLM_MODEL is not"},
+		{"relative base URL", map[string]string{"LLM_BASE_URL": "llm/" + canary, "LLM_MODEL": "m"}, "LLM_BASE_URL must be an absolute http(s) URL"},
+		{"other scheme", map[string]string{"LLM_BASE_URL": "ftp://" + canary, "LLM_MODEL": "m"}, "LLM_BASE_URL must be an absolute http(s) URL"},
+		{"zero timeout", map[string]string{"LLM_BASE_URL": "https://llm.example.com", "LLM_MODEL": "m", "LLM_TIMEOUT": "0s"}, "LLM_TIMEOUT must be positive"},
+		{"bad timeout", map[string]string{"LLM_BASE_URL": "https://llm.example.com", "LLM_MODEL": "m", "LLM_TIMEOUT": canary}, "LLM_TIMEOUT"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequired(t)
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+			if strings.Contains(err.Error(), canary) {
+				t.Errorf("error %q contains the value", err)
+			}
+		})
+	}
+}
