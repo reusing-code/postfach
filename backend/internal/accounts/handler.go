@@ -286,7 +286,17 @@ var connMessages = map[string]string{
 	imapx.CodeTLSRequired:    "the server expects an encrypted connection; set the security to TLS or STARTTLS",
 	imapx.CodeTimeout:        "the server did not answer in time",
 	imapx.CodeProtocolError:  "the server answered unexpectedly",
+	imapx.CodeFolderMissing:  "the folder does not exist on the server",
 	"credentials_unreadable": "the stored password cannot be decrypted; enter it again",
+}
+
+// ConnMessage is the fixed message of a connection error code, the same one
+// the connection test returns; unknown codes read as a protocol error.
+func ConnMessage(code string) string {
+	if m, ok := connMessages[code]; ok {
+		return m
+	}
+	return connMessages[imapx.CodeProtocolError]
 }
 
 // connError answers 422 with the fixed code; the cause is never logged or

@@ -128,6 +128,17 @@ A backup copies every new message of the selected folders into the archive:
 - **Retention:** mail deleted or moved on the server stays in Postfach. Only deleting a mailbox in Postfach removes mail, and only messages no other mailbox (or import) holds.
 - Backups start by hand (**Back up now** per mailbox, **Back up all**) or every `BACKUP_INTERVAL`. A mailbox never has two runs at once. "Back up all" and the schedule skip a mailbox without any selected folder; **Back up now** on it fails with `no_folders`. On shutdown, running backups stop at a message boundary; the server waits up to 15 s for them.
 
+## Inbox triage
+
+Inbox triage is optional and off until `LLM_BASE_URL` is set (see [LLM endpoint](#llm-endpoint-and-the-data-sent-to-it)). For a mailbox, **Triage** reads the next 200 mails of the live inbox and shows a proposed action for each: copy to the paperless folder and to your Kontor folders, and then keep, move to `archive/<year>` or move to Trash. You configure the target folders, the archive pattern (default `archive/{year}`, the year of the mail's date in UTC) and an optional Trash folder in the mailbox settings. The LLM only chooses from these options; it never sees a folder name or can name one.
+
+- **Proposing is read-only:** the inbox is opened with `EXAMINE` and read with `BODY.PEEK` (sender, subject, date, attachment names, the start of the text), so nothing about the mailbox changes, not even the read flag. Nothing about the mails is stored by Postfach; the proposal exists only in the answer to your request. The LLM may be slow: a proposal takes up to a few minutes for 200 mails (batches of 40 per LLM call).
+- **No backup needed:** triage works on the live mailbox, independent of the archive. Run it before the backup, so what you trash never reaches the archive. Mail an earlier backup already archived stays archived.
+- **Keep Trash and Junk out of the backup:** do not select the Trash or Junk folder, or a parent folder with "Include subfolders" that contains them, for backup; otherwise trashed mail would still be archived. The triage page warns when the Trash folder is covered by the backup selection.
+- **Trash folder:** the folder with the `\Trash` special-use attribute, or the Trash folder set in the mailbox settings (which wins). Without either, "move to Trash" is not offered.
+- **While it runs,** the mailbox is reserved: a backup cannot start and the mailbox cannot be deleted, and the mailbox shows as queued in the list.
+- If the LLM does not answer, the mails are shown unchanged (keep) with a notice; nothing is applied.
+
 ## Importing a Mailstore Home archive
 
 Postfach takes over an existing Mailstore Home archive through its EML export.

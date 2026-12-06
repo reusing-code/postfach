@@ -30,6 +30,7 @@ import (
 	"github.com/reusing-code/postfach/backend/internal/llm"
 	"github.com/reusing-code/postfach/backend/internal/messages"
 	"github.com/reusing-code/postfach/backend/internal/middleware"
+	"github.com/reusing-code/postfach/backend/internal/triage"
 	"github.com/reusing-code/postfach/backend/internal/version"
 )
 
@@ -194,6 +195,11 @@ func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	apiMux.HandleFunc("POST /api/v1/accounts/{id}/backup", backupHandler.Start)
 	apiMux.HandleFunc("GET /api/v1/accounts/{id}/runs", backupHandler.List)
 	apiMux.HandleFunc("GET /api/v1/runs/{runId}", backupHandler.Get)
+
+	triageHandler := triage.NewHandler(&triage.Service{
+		Accounts: svc.accounts, Dialer: s.dialer, LLM: s.llm, Reserve: svc.manager.Reserve, Logger: s.logger,
+	}, s.logger)
+	apiMux.HandleFunc("POST /api/v1/accounts/{id}/triage", triageHandler.Propose)
 
 	messagesHandler := messages.NewHandler(svc.archive, svc.blobs, s.logger)
 	apiMux.HandleFunc("GET /api/v1/messages", messagesHandler.Search)

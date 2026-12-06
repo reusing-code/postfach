@@ -1,0 +1,105 @@
+// Package triage proposes actions for the mails of a live inbox with the
+// operator's LLM. Proposing reads the mailbox without changing it and keeps
+// nothing: excerpts and metadata live in local variables of one request.
+package triage
+
+import (
+	"errors"
+	"time"
+
+	"github.com/reusing-code/postfach/backend/internal/imapx"
+	"github.com/reusing-code/postfach/backend/internal/mailparse"
+)
+
+// Limits of one proposal.
+const (
+	MaxProposalMails = 200
+	BatchSize        = 40
+	// ExcerptRunes is the most body text of one mail the LLM sees.
+	ExcerptRunes = 2000
+	// ProposeTimeout bounds the whole propose request (IMAP and LLM calls).
+	ProposeTimeout = 5 * time.Minute
+	// maxAttempts is how often the mails of a batch the model left
+	// unresolved are sent to it.
+	maxAttempts = 2
+
+	textExcerptBytes = 16 << 10
+	htmlExcerptBytes = 48 << 10
+)
+
+// Dispositions: what happens to a mail in the inbox after its copies.
+const (
+	DispKeep    = "keep"
+	DispArchive = "archive"
+	DispTrash   = "trash"
+)
+
+// Reasons: a closed set, so the UI can translate them. The last three are
+// set by the server, never by the model.
+const (
+	ReasonSpam               = "spam"
+	ReasonAdvertising        = "advertising"
+	ReasonNotification       = "notification"
+	ReasonLoginCode          = "login_code"
+	ReasonDocument           = "document"
+	ReasonInvoice            = "invoice"
+	ReasonPersonal           = "personal"
+	ReasonOther              = "other"
+	ReasonLLMFailed          = "llm_failed"
+	ReasonLLMUnusable        = "llm_unusable"
+	ReasonArchiveUnavailable = "archive_unavailable"
+)
+
+var modelReasons = []string{ReasonSpam, ReasonAdvertising, ReasonNotification, ReasonLoginCode, ReasonDocument, ReasonInvoice, ReasonPersonal, ReasonOther}
+
+// LLM error codes of a proposal.
+const (
+	LLMFailed  = "llm_failed"
+	LLMTimeout = "llm_timeout"
+)
+
+var (
+	// ErrBusy: a backup or another triage holds the mailbox.
+	ErrBusy = errors.New("the mailbox is busy")
+	// ErrAccountDisabled: the mailbox is disabled.
+	ErrAccountDisabled = errors.New("account is disabled")
+	// ErrLLMDisabled: no LLM endpoint is configured.
+	ErrLLMDisabled = errors.New("llm is not configured")
+)
+
+type TargetInfo struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Folder string `json:"folder"`
+}
+
+type Destination struct {
+	Folder string `json:"folder"`
+	Exists bool   `json:"exists"`
+}
+
+type Item struct {
+	UID            uint32                 `json:"uid"`
+	From           mailparse.Address      `json:"from"`
+	Subject        string                 `json:"subject"`
+	Date           time.Time              `json:"date"`
+	HasAttachments bool                   `json:"hasAttachments"`
+	Attachments    []imapx.AttachmentInfo `json:"attachments"`
+	CopyTo         []string               `json:"copyTo"`
+	Disposition    string                 `json:"disposition"`
+	ArchiveFolder  string                 `json:"archiveFolder"`
+	Reason         string                 `json:"reason"`
+}
+
+type Proposal struct {
+	UIDValidity   uint32        `json:"uidValidity"`
+	CanApply      bool          `json:"canApply"`
+	LLMError      string        `json:"llmError,omitempty"`
+	Targets       []TargetInfo  `json:"targets"`
+	TrashFolder   *string       `json:"trashFolder"`
+	TrashInBackup bool          `json:"trashInBackup"`
+	Destinations  []Destination `json:"destinations"`
+	Items         []Item        `json:"items"`
+	HasMore       bool          `json:"hasMore"`
+	NextAfterUID  uint32        `json:"nextAfterUid"`
+}

@@ -20,13 +20,14 @@ Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stab
 | `not_found` | 404 | Unknown or another user's mailbox, run, message or part |
 | `email_taken` | 409 | Sign-up with a registered email |
 | `not_imap` | 409 | Connection change, connection test, folder list or backup of an import mailbox |
-| `backup_running` | 409 | Starting a backup or deleting a mailbox while its backup is queued or running |
-| `account_disabled` | 409 | Starting a backup of a disabled mailbox |
+| `backup_running` | 409 | Starting a backup or deleting a mailbox while its backup is queued or running; a triage while the mailbox is busy |
+| `account_disabled` | 409 | Starting a backup or a triage of a disabled mailbox |
 | `export_running` | 409 | An export ticket or download while an export of the user is still running |
 | `conflict` | 409 | Another conflicting write |
 | `ticket_invalid` | 410 | Export download with an unknown, used or expired ticket |
 | `body_too_large` | 413 | JSON body over 1 MiB |
 | `auth_failed`, `connect_failed`, `tls_failed`, `tls_required`, `timeout`, `protocol_error`, `credentials_unreadable` | 422 | Connection test and folder list, see [Mailbox accounts](#mailbox-accounts) |
+| `llm_disabled` | 503 | Any triage route while no LLM endpoint is configured |
 | `rate_limited` | 429 | Login or sign-up over the per-IP budget (with `Retry-After`) |
 | `internal_error` | 500 | An error on the server (logged without private data) |
 | `blob_corrupt`, `blob_missing` | 500 | The stored file of a message is damaged or gone |
@@ -161,6 +162,45 @@ Start errors: `404 not_found` (unknown or another user's mailbox), `409 backup_r
 - `issues` (at most 200 per run): `too_large` (skipped; reported once and fetched by a later run after `MAX_MESSAGE_SIZE` was raised), `fetch_refused` (the server refused to deliver the message or left it out of its answer although it still exists; it is tried again by the next two runs), `given_up` (refused on the third try; not tried again).
 - `currentFolder` is set while a run is running. Poll `GET /runs/{runId}` (the UI polls every 2 s) for progress.
 - The history keeps the newest 100 runs per mailbox. Only run records are pruned, never mail.
+
+## Inbox triage
+
+Only available when an LLM endpoint is configured (see [self-hosting](self-hosting.md#llm-endpoint-and-the-data-sent-to-it)); otherwise every triage route answers `503 llm_disabled`, before any lookup of the mailbox.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/accounts/{id}/triage` | Read the next mails of the mailbox's inbox and propose an action per mail → `200 Proposal` |
+
+Body (optional; an empty body means `{}`): `{afterUid?}`, the cursor `nextAfterUid` of the previous answer (default 0).
+
+Proposing is read-only: the inbox is opened with `EXAMINE` and read with `BODY.PEEK`, so no flag changes, and the IMAP connection is closed before the LLM is asked. Nothing about the mails is stored. The mailbox is reserved for the duration (a backup cannot start, and a second triage is refused). The request takes the time of the LLM calls, at most 5 minutes.
+
+`Proposal`:
+
+```json
+{
+  "uidValidity": 1, "canApply": true, "llmError": "llm_failed",
+  "targets": [{"key": "paperless", "label": "Paperless", "folder": "Paperless"}, {"key": "0a1b2c3d", "label": "Kontor", "folder": "Kontor/Inbox"}],
+  "trashFolder": "Trash", "trashInBackup": false,
+  "destinations": [{"folder": "Paperless", "exists": true}, {"folder": "archive/2025", "exists": false}],
+  "items": [{
+    "uid": 12, "from": {"name": "Bob", "address": "bob@example.com"}, "subject": "Invoice 42", "date": "2025-06-02T10:00:00Z",
+    "hasAttachments": true, "attachments": [{"name": "invoice.pdf", "contentType": "application/pdf"}],
+    "copyTo": ["paperless"], "disposition": "archive", "archiveFolder": "archive/2025", "reason": "invoice"
+  }],
+  "hasMore": true, "nextAfterUid": 211
+}
+```
+
+- `items` are the mails of the inbox above `afterUid` in UID order, at most 200 per call; mails flagged `\Deleted` by someone else are left out. `hasMore` says more mail remains, `nextAfterUid` is the cursor for the next call (0 when `hasMore` is false). `uidValidity` is the inbox's; a cursor from another `UIDVALIDITY` is meaningless.
+- `date` is the date the archive sorts by: the `Date` header, else the internal date, in UTC. `archiveFolder` is the archive pattern for that date's year with the server's hierarchy delimiter, set for every mail (also a kept one, so the user can switch it to archive) unless it cannot be resolved; `destinations` lists the archive folder of every mail.
+- `disposition` is `keep`, `archive` or `trash`. `copyTo` holds target keys (`paperless` or the ID of a Kontor target); copies happen first, the disposition afterwards. `trash` is only proposed when a Trash folder is known; `trashFolder` is `null` otherwise.
+- `reason` is one of `spam`, `advertising`, `notification`, `login_code`, `document`, `invoice`, `personal`, `other`, or set by the server: `llm_failed` (the LLM did not answer, see `llmError`), `llm_unusable` (the answer for this mail was unusable after a retry), `archive_unavailable` (the archive folder could not be resolved). Such mails are `keep` without copies.
+- `llmError` (`llm_failed` or `llm_timeout`) is present when the LLM call failed; the answer is still `200` with every mail not yet proposed as `keep`. Nothing is ever applied by a proposal.
+- `canApply` is `false` when the server has neither `MOVE` nor `UIDPLUS`; proposals are suggestions only then.
+- `destinations` lists the folders an apply would use (target folders, Trash, the archive folders of the items) and whether each exists; missing ones would be created. `trashInBackup` is `true` when the Trash folder is selected for backup, directly or through a parent with `includeSubfolders`: trashed mail would then reach the archive.
+
+Errors: `404 not_found`, `409 not_imap`, `409 account_disabled`, `409 backup_running` (a backup or another triage holds the mailbox), `503 llm_disabled`, `422` with a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `tls_required`, `timeout`, `protocol_error`, `folder_missing` for an inbox that cannot be opened) or `credentials_unreadable`, `400 invalid input` for a malformed body.
 
 ## Search
 

@@ -182,9 +182,9 @@ func TestExportWholeArchive(t *testing.T) {
 	got := unpack(t, rec, root)
 
 	want := map[string]string{
-		"Private/INBOX/" + e.imapName("shared"): "shared",
-		"Private/_/_/evil/" + e.imapName("evil"): "evil",
-		"Mailstore/Archiv/2020/a.eml":            "lower",
+		"Private/INBOX/" + e.imapName("shared"):                       "shared",
+		"Private/_/_/evil/" + e.imapName("evil"):                      "evil",
+		"Mailstore/Archiv/2020/a.eml":                                 "lower",
 		fmt.Sprintf("Mailstore/Archiv/2020/A_%d.eml", e.ids["upper"]): "upper",
 	}
 	if len(got.files) != len(want)+1 {
