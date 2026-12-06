@@ -101,3 +101,23 @@ func TestSPAFallbackServesIndexWithCSP(t *testing.T) {
 		t.Error("static file served without CSP")
 	}
 }
+
+func TestReadyzFailsWhenDatabaseIsClosed(t *testing.T) {
+	logs, logger := captureLogs()
+	a := newTestApp(t, withLogger(logger))
+	if err := a.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rec := a.request(t, http.MethodGet, "/readyz", "", "")
+	expectStatus(t, rec, http.StatusServiceUnavailable)
+	if body := strings.TrimSpace(rec.Body.String()); body != `{"status":"unavailable"}` {
+		t.Errorf("body = %s", body)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "check=database") {
+		t.Errorf("logs lack the failed check: %s", out)
+	}
+	if strings.Contains(out, "database is closed") {
+		t.Errorf("logs contain the raw error: %s", out)
+	}
+}
