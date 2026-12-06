@@ -1,20 +1,24 @@
 package imapfake
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
+	"github.com/emersion/go-message/textproto"
 )
 
 type session struct {
 	srv         *Server
 	conn        *imapserver.Conn
 	selected    string
+	readOnly    bool
 	pendingDrop bool
 }
 
@@ -25,6 +29,38 @@ func refuse() error {
 }
 
 func (s *session) Close() error { return nil }
+
+// rec records a command and, when DropOnCommand armed it, closes the
+// connection instead of letting the command run.
+func (s *session) rec(c Call) error {
+	if c.Folder == "" {
+		c.Folder = s.selected
+	}
+	if s.srv.recordCall(c) {
+		s.conn.NetConn().Close()
+		return errors.New("imapfake: connection dropped")
+	}
+	return nil
+}
+
+func readOnlyError() error {
+	return &imap.Error{Type: imap.StatusResponseTypeNo, Code: "READ-ONLY", Text: ServerText + ": mailbox is read-only"}
+}
+
+// uidList expands the literal UIDs of a UID set ("*" resolves to maxUID).
+func uidList(numSet imap.NumSet, maxUID uint32) []uint32 {
+	set, ok := numSet.(imap.UIDSet)
+	if !ok {
+		return nil
+	}
+	var out []uint32
+	for _, r := range staticUIDSet(set, maxUID) {
+		for u := uint32(r.Start); u <= uint32(r.Stop) && len(out) < 1<<16; u++ {
+			out = append(out, u)
+		}
+	}
+	return out
+}
 
 func (s *session) Login(username, password string) error {
 	s.srv.record("LOGIN")
@@ -39,11 +75,11 @@ func (s *session) Login(username, password string) error {
 }
 
 func (s *session) Select(name string, options *imap.SelectOptions) (*imap.SelectData, error) {
+	verb := "SELECT"
 	if options != nil && options.ReadOnly {
-		s.srv.record("EXAMINE")
-	} else {
-		s.srv.record("SELECT")
+		verb = "EXAMINE"
 	}
+	s.srv.recordCall(Call{Verb: verb, Folder: name})
 	s.srv.mu.Lock()
 	defer s.srv.mu.Unlock()
 	f, ok := s.srv.folders[name]
@@ -51,6 +87,7 @@ func (s *session) Select(name string, options *imap.SelectOptions) (*imap.Select
 		return nil, &imap.Error{Type: imap.StatusResponseTypeNo, Code: imap.ResponseCodeNonExistent, Text: ServerText + ": no such folder"}
 	}
 	s.selected = name
+	s.readOnly = options != nil && options.ReadOnly
 	return &imap.SelectData{
 		Flags:          []imap.Flag{imap.FlagSeen, imap.FlagAnswered, imap.FlagFlagged, imap.FlagDeleted, imap.FlagDraft},
 		PermanentFlags: []imap.Flag{imap.FlagSeen, imap.FlagAnswered, imap.FlagFlagged, imap.FlagDeleted, imap.FlagDraft},
@@ -63,6 +100,7 @@ func (s *session) Select(name string, options *imap.SelectOptions) (*imap.Select
 
 func (s *session) Unselect() error {
 	s.selected = ""
+	s.readOnly = false
 	return nil
 }
 
@@ -138,10 +176,12 @@ func (s *Server) sortedFolders() []*folder {
 }
 
 func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria, _ *imap.SearchOptions) (*imap.SearchData, error) {
+	verb := "SEARCH"
 	if kind == imapserver.NumKindUID {
-		s.srv.record("UID SEARCH")
-	} else {
-		s.srv.record("SEARCH")
+		verb = "UID SEARCH"
+	}
+	if err := s.rec(Call{Verb: verb}); err != nil {
+		return nil, err
 	}
 	s.srv.mu.Lock()
 	defer s.srv.mu.Unlock()
@@ -238,10 +278,12 @@ type fetchItem struct {
 
 func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *imap.FetchOptions) error {
 	_, byUID := numSet.(imap.UIDSet)
+	verb := "FETCH"
 	if byUID {
-		s.srv.record("UID FETCH")
-	} else {
-		s.srv.record("FETCH")
+		verb = "UID FETCH"
+	}
+	if err := s.rec(Call{Verb: verb}); err != nil {
+		return err
 	}
 
 	s.srv.mu.Lock()
@@ -254,6 +296,23 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 		f.messages = slices.DeleteFunc(f.messages, func(m *message) bool { return gone[m.uid] })
 		delete(s.srv.expunge, s.selected)
 	}
+	items := selectItems(f, numSet)
+	refused := s.srv.refused[s.selected]
+	s.srv.mu.Unlock()
+
+	wantsBody := len(options.BodySection) > 0
+	for _, it := range items {
+		if wantsBody && refused[it.msg.uid] {
+			return refuse()
+		}
+		if err := s.fetchOne(w, it, options); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func selectItems(f *folder, numSet imap.NumSet) []fetchItem {
 	maxUID := uint32(f.uidNext) - 1
 	var items []fetchItem
 	for i, m := range f.messages {
@@ -271,19 +330,7 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 			items = append(items, fetchItem{seq, m})
 		}
 	}
-	refused := s.srv.refused[s.selected]
-	s.srv.mu.Unlock()
-
-	wantsBody := len(options.BodySection) > 0
-	for _, it := range items {
-		if wantsBody && refused[it.msg.uid] {
-			return refuse()
-		}
-		if err := s.fetchOne(w, it, options); err != nil {
-			return err
-		}
-	}
-	return nil
+	return items
 }
 
 func (s *session) fetchOne(w *imapserver.FetchWriter, it fetchItem, options *imap.FetchOptions) error {
@@ -304,6 +351,19 @@ func (s *session) fetchOne(w *imapserver.FetchWriter, it fetchItem, options *ima
 			size = m.reportedSize
 		}
 		rw.WriteRFC822Size(size)
+	}
+	if options.Envelope || options.BodyStructure != nil {
+		raw, err := m.bytes()
+		if err != nil {
+			return err
+		}
+		if options.Envelope {
+			h, _ := textproto.ReadHeader(bufio.NewReader(bytes.NewReader(raw)))
+			rw.WriteEnvelope(imapserver.ExtractEnvelope(h))
+		}
+		if options.BodyStructure != nil {
+			rw.WriteBodyStructure(imapserver.ExtractBodyStructure(bytes.NewReader(raw)))
+		}
 	}
 	markSeen := false
 	for _, bs := range options.BodySection {
@@ -395,8 +455,23 @@ func (m *message) bytes() ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func (s *session) Create(string, *imap.CreateOptions) error { s.srv.record("CREATE"); return refuse() }
-func (s *session) Delete(string) error                      { s.srv.record("DELETE"); return refuse() }
+func (s *session) Create(name string, _ *imap.CreateOptions) error {
+	if err := s.rec(Call{Verb: "CREATE", Dest: name}); err != nil {
+		return err
+	}
+	s.srv.mu.Lock()
+	defer s.srv.mu.Unlock()
+	if _, ok := s.srv.folders[name]; ok {
+		return &imap.Error{Type: imap.StatusResponseTypeNo, Code: imap.ResponseCodeAlreadyExists, Text: ServerText + ": exists"}
+	}
+	if s.srv.refuseMake[name] {
+		return refuse()
+	}
+	s.srv.folders[name] = &folder{name: name, uidValidity: s.srv.nextValid, uidNext: 1}
+	s.srv.nextValid++
+	return nil
+}
+func (s *session) Delete(string) error { s.srv.record("DELETE"); return refuse() }
 func (s *session) Rename(string, string, *imap.RenameOptions) error {
 	s.srv.record("RENAME")
 	return refuse()
@@ -418,13 +493,62 @@ func (s *session) Idle(_ *imapserver.UpdateWriter, stop <-chan struct{}) error {
 	return nil
 }
 
-func (s *session) Expunge(_ *imapserver.ExpungeWriter, uids *imap.UIDSet) error {
+func (s *session) Expunge(w *imapserver.ExpungeWriter, uids *imap.UIDSet) error {
+	verb := "EXPUNGE"
 	if uids != nil {
-		s.srv.record("UID EXPUNGE")
-	} else {
-		s.srv.record("EXPUNGE")
+		verb = "UID EXPUNGE"
 	}
-	return refuse()
+	call := Call{Verb: verb}
+	if uids != nil {
+		call.UIDs = uidList(*uids, 1<<31)
+	}
+	if err := s.rec(call); err != nil {
+		return err
+	}
+	if s.readOnly {
+		return readOnlyError()
+	}
+	if uids != nil && s.srv.noUIDPlus {
+		return refuse()
+	}
+	s.srv.mu.Lock()
+	f, ok := s.srv.folders[s.selected]
+	if !ok {
+		s.srv.mu.Unlock()
+		return refuse()
+	}
+	var set imap.UIDSet
+	if uids != nil {
+		set = staticUIDSet(*uids, uint32(f.uidNext)-1)
+	}
+	seqs := removeMessages(f, func(m *message) bool {
+		return m.flags[imap.FlagDeleted] && (uids == nil || set.Contains(m.uid))
+	})
+	s.srv.mu.Unlock()
+	for _, seq := range seqs {
+		if err := w.WriteExpunge(seq); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeMessages removes the matching messages and returns the sequence
+// numbers to report, each already adjusted for the earlier removals.
+func removeMessages(f *folder, match func(*message) bool) []uint32 {
+	var seqs []uint32
+	kept := f.messages[:0:0]
+	removed := 0
+	for i, m := range f.messages {
+		if match(m) {
+			seqs = append(seqs, uint32(i+1-removed))
+			removed++
+			continue
+		}
+		kept = append(kept, m)
+	}
+	f.messages = kept
+	return seqs
 }
 
 func uidPrefix(numSet imap.NumSet, cmd string) string {
@@ -434,19 +558,147 @@ func uidPrefix(numSet imap.NumSet, cmd string) string {
 	return cmd
 }
 
-func (s *session) Store(_ *imapserver.FetchWriter, numSet imap.NumSet, _ *imap.StoreFlags, _ *imap.StoreOptions) error {
-	s.srv.record(uidPrefix(numSet, "STORE"))
-	return refuse()
+func (s *session) Store(w *imapserver.FetchWriter, numSet imap.NumSet, flags *imap.StoreFlags, _ *imap.StoreOptions) error {
+	op := map[imap.StoreFlagsOp]string{imap.StoreFlagsSet: "FLAGS", imap.StoreFlagsAdd: "+FLAGS", imap.StoreFlagsDel: "-FLAGS"}[flags.Op]
+	if flags.Silent {
+		op += ".SILENT"
+	}
+	s.srv.mu.Lock()
+	var maxUID uint32
+	if f, ok := s.srv.folders[s.selected]; ok {
+		maxUID = uint32(f.uidNext) - 1
+	}
+	s.srv.mu.Unlock()
+	if err := s.rec(Call{Verb: uidPrefix(numSet, "STORE"), UIDs: uidList(numSet, maxUID), Op: op, Flags: slices.Clone(flags.Flags)}); err != nil {
+		return err
+	}
+	if s.readOnly {
+		return readOnlyError()
+	}
+	s.srv.mu.Lock()
+	f, ok := s.srv.folders[s.selected]
+	if !ok {
+		s.srv.mu.Unlock()
+		return refuse()
+	}
+	items := selectItems(f, numSet)
+	for _, it := range items {
+		if flags.Op == imap.StoreFlagsSet {
+			it.msg.flags = map[imap.Flag]bool{}
+		}
+		for _, fl := range flags.Flags {
+			it.msg.flags[fl] = flags.Op != imap.StoreFlagsDel
+			if flags.Op == imap.StoreFlagsDel {
+				delete(it.msg.flags, fl)
+			}
+		}
+	}
+	s.srv.mu.Unlock()
+	if flags.Silent {
+		return nil
+	}
+	for _, it := range items {
+		rw := w.CreateMessage(it.seq)
+		rw.WriteUID(it.msg.uid)
+		rw.WriteFlags(s.srv.Flags(s.selected, uint32(it.msg.uid)))
+		if err := rw.Close(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func (s *session) Copy(numSet imap.NumSet, _ string) (*imap.CopyData, error) {
-	s.srv.record(uidPrefix(numSet, "COPY"))
-	return nil, refuse()
+// copyInto copies the messages of the set into dest (which must exist) and
+// returns the COPYUID data. The caller holds the server lock.
+func (s *session) copyInto(f *folder, items []fetchItem, dest string) (*imap.CopyData, error) {
+	d, ok := s.srv.folders[dest]
+	if !ok {
+		return nil, &imap.Error{Type: imap.StatusResponseTypeNo, Code: imap.ResponseCodeTryCreate, Text: ServerText + ": no such folder"}
+	}
+	if s.srv.refuseCopy[dest] {
+		return nil, refuse()
+	}
+	data := &imap.CopyData{UIDValidity: d.uidValidity}
+	for _, it := range items {
+		c := *it.msg
+		c.flags = maps.Clone(it.msg.flags)
+		c.uid = d.uidNext
+		d.uidNext++
+		d.messages = append(d.messages, &c)
+		data.SourceUIDs.AddNum(it.msg.uid)
+		data.DestUIDs.AddNum(c.uid)
+	}
+	if s.srv.noUIDPlus {
+		return nil, nil
+	}
+	return data, nil
 }
 
-func (s *session) Move(_ *imapserver.MoveWriter, numSet imap.NumSet, _ string) error {
-	s.srv.record(uidPrefix(numSet, "MOVE"))
-	return refuse()
+func (s *session) Copy(numSet imap.NumSet, dest string) (*imap.CopyData, error) {
+	if err := s.recMove(numSet, "COPY", dest); err != nil {
+		return nil, err
+	}
+	s.srv.mu.Lock()
+	defer s.srv.mu.Unlock()
+	f, ok := s.srv.folders[s.selected]
+	if !ok {
+		return nil, refuse()
+	}
+	return s.copyInto(f, selectItems(f, numSet), dest)
+}
+
+func (s *session) recMove(numSet imap.NumSet, cmd, dest string) error {
+	s.srv.mu.Lock()
+	var maxUID uint32
+	if f, ok := s.srv.folders[s.selected]; ok {
+		maxUID = uint32(f.uidNext) - 1
+	}
+	s.srv.mu.Unlock()
+	if err := s.rec(Call{Verb: uidPrefix(numSet, cmd), Dest: dest, UIDs: uidList(numSet, maxUID)}); err != nil {
+		return err
+	}
+	if s.readOnly {
+		return readOnlyError()
+	}
+	return nil
+}
+
+func (s *session) Move(w *imapserver.MoveWriter, numSet imap.NumSet, dest string) error {
+	if err := s.recMove(numSet, "MOVE", dest); err != nil {
+		return err
+	}
+	if s.srv.noMove {
+		return refuse()
+	}
+	s.srv.mu.Lock()
+	f, ok := s.srv.folders[s.selected]
+	if !ok {
+		s.srv.mu.Unlock()
+		return refuse()
+	}
+	items := selectItems(f, numSet)
+	data, err := s.copyInto(f, items, dest)
+	if err != nil {
+		s.srv.mu.Unlock()
+		return err
+	}
+	moved := map[*message]bool{}
+	for _, it := range items {
+		moved[it.msg] = true
+	}
+	seqs := removeMessages(f, func(m *message) bool { return moved[m] })
+	s.srv.mu.Unlock()
+	if data != nil {
+		if err := w.WriteCopyData(data); err != nil {
+			return err
+		}
+	}
+	for _, seq := range seqs {
+		if err := w.WriteExpunge(seq); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func hasAttr(attrs []imap.MailboxAttr, attr imap.MailboxAttr) bool {
