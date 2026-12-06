@@ -29,3 +29,8 @@ export const messageKeys = {
 export const capabilityKeys = {
   all: ["capabilities"] as const,
 }
+
+export const triageKeys = {
+  all: ["triage"] as const,
+  runs: (accountId: string) => ["triage", "runs", accountId] as const,
+}

@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { DatabaseBackup, Download, History, Pencil, Plus, Trash2 } from "lucide-react"
+import { DatabaseBackup, Download, History, Inbox, Pencil, Plus, Trash2 } from "lucide-react"
 import { AccountDialog } from "@/components/account-dialog"
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog"
 import { RunCounters } from "@/components/run-counters"
@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAccounts, useCreateAccount, useDeleteAccount, useUpdateAccount } from "@/hooks/use-accounts"
+import { useCapabilities } from "@/hooks/use-capabilities"
 import { useExport } from "@/hooks/use-export"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { isBusy, useRunFinishedToast, useStartBackup, useStartBackupAll } from "@/hooks/use-runs"
@@ -126,6 +127,7 @@ export function AccountsPage() {
                       <FolderCount account={account} />
                       <div className="flex items-center gap-1">
                         <BackupButton account={account} />
+                        <TriageLink account={account} />
                         <RowActions account={account} onEdit={openEdit} onDelete={setDeleting} />
                       </div>
                     </div>
@@ -158,6 +160,7 @@ export function AccountsPage() {
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
                         <BackupButton account={account} />
+                        <TriageLink account={account} />
                         <RowActions account={account} onEdit={openEdit} onDelete={setDeleting} />
                       </div>
                     </TableCell>
@@ -229,6 +232,22 @@ function BackupButton({ account }: { account: Account }) {
     >
       <DatabaseBackup className="h-4 w-4" />
       <span className="hidden sm:inline">{t("runs.backupNow")}</span>
+    </Button>
+  )
+}
+
+// TriageLink opens the inbox triage; it exists only while the server has an
+// LLM and for enabled IMAP mailboxes with triage settings.
+function TriageLink({ account }: { account: Account }) {
+  const { t } = useTranslation()
+  const capabilities = useCapabilities()
+  if (!capabilities.llm || account.kind !== "imap" || !account.enabled || !account.triage) return null
+  return (
+    <Button variant="outline" size="sm" asChild>
+      <Link to="/accounts/$accountId/triage" params={{ accountId: account.id }} aria-label={t("triage.openNamed", { name: account.name })}>
+        <Inbox className="h-4 w-4" />
+        <span className="hidden sm:inline">{t("triage.open")}</span>
+      </Link>
     </Button>
   )
 }

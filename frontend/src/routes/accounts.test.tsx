@@ -194,4 +194,33 @@ describe("AccountsPage", () => {
     const link = screen.getAllByRole("link", { name: "History of Private" })[0]
     expect(link).toHaveAttribute("href", "/accounts/acc-1/runs")
   })
+
+  describe("triage entry", () => {
+    const withTriage: Account = { ...imapAccount, triage: { paperlessFolder: "", kontorFolders: [], archivePattern: "archive/{year}", trashFolder: "" } }
+
+    it("is hidden while the LLM capability is off", async () => {
+      mockApi({ "GET /accounts": { items: [withTriage] }, "GET /capabilities": { llm: false } })
+      renderWithRouter(<AccountsPage />)
+      expect((await screen.findAllByText("Private")).length).toBeGreaterThan(0)
+      expect(screen.queryByRole("link", { name: "Triage the inbox of Private" })).toBeNull()
+    })
+
+    it("is shown for an enabled IMAP mailbox in both layouts when the capability is on", async () => {
+      mockApi({ "GET /accounts": { items: [withTriage] }, "GET /capabilities": { llm: true } })
+      renderWithRouter(<AccountsPage />)
+      const links = await screen.findAllByRole("link", { name: "Triage the inbox of Private" })
+      expect(links).toHaveLength(2)
+      expect(links[0]).toHaveAttribute("href", "/accounts/acc-1/triage")
+    })
+
+    it("is hidden for import and disabled mailboxes", async () => {
+      mockApi({
+        "GET /accounts": { items: [{ ...importAccount, triage: undefined }, { ...withTriage, id: "acc-3", name: "Off", enabled: false }] },
+        "GET /capabilities": { llm: true },
+      })
+      renderWithRouter(<AccountsPage />)
+      expect((await screen.findAllByText("Mailstore")).length).toBeGreaterThan(0)
+      await waitFor(() => expect(screen.queryAllByRole("link", { name: /Triage the inbox/ })).toHaveLength(0))
+    })
+  })
 })

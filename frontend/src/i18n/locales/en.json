@@ -93,7 +93,12 @@
     "password_required": "The stored password is only used for the stored server, port, security and username. Enter the password.",
     "no_folders": "No folder is selected for this mailbox.",
     "export_running": "An export is already running. Wait until its download has finished.",
-    "ticket_invalid": "The download link has expired. Start the download again."
+    "ticket_invalid": "The download link has expired. Start the download again.",
+    "llm_disabled": "AI inbox triage is not configured on this server.",
+    "apply_unsupported": "The server supports neither MOVE nor UIDPLUS, so mail cannot be changed safely.",
+    "llm_failed": "The AI service did not answer.",
+    "llm_timeout": "The AI service took too long.",
+    "connection_lost": "The connection to the server was lost."
   },
   "accounts": {
     "create": "Add mailbox",
@@ -287,5 +292,110 @@
     "broken": "This message is damaged; it is shown as raw text.",
     "truncated": "The text is cut off here; download the .eml for the whole message.",
     "noContent": "This message has no text to show. Download the .eml to open it in a mail program."
+  },
+  "triage": {
+    "titleOf": "Inbox triage: {{name}}",
+    "open": "Triage",
+    "openNamed": "Triage the inbox of {{name}}",
+    "showHistory": "History of applied triage",
+    "intro": "Triage works on the live inbox of the mailbox, independent of Postfach's archive, and never touches the archive. The AI proposes copies to your paperless and Kontor folders and keeping, filing away or deleting each mail; deleting always means moving to Trash. Nothing changes until you confirm a batch. Run it before a backup, so what you trash never reaches the archive.",
+    "analyze": "Analyze inbox",
+    "analyzeAgain": "Analyze again",
+    "analyzing": "Reading the inbox and asking the AI. This can take a few minutes.",
+    "llmError": {
+      "llm_failed": "The AI service did not answer. Nothing is proposed; the mails are shown unchanged.",
+      "llm_timeout": "The AI service took too long. Mails it did not get to are shown unchanged."
+    },
+    "cannotApply": "This server supports neither MOVE nor UIDPLUS, so Postfach cannot move mail safely. The proposals are suggestions only.",
+    "trashInBackup": "The Trash folder is part of this mailbox's backup (directly or through a parent with \"Include subfolders\"). Mail you delete would still reach the archive. Remove the Trash folder from the backup folders.",
+    "noTrash": "No Trash folder is known for this mailbox, so deleting is not offered. Set one in the mailbox settings.",
+    "empty": "The inbox is empty.",
+    "selected": "{{count}} of {{total}} mails selected for a change",
+    "selectAll": "Select all",
+    "selectNone": "Select none",
+    "review": "Review and apply",
+    "hasMore": "More mail is waiting in the inbox.",
+    "loadNext": "Load next {{count}}",
+    "history": "Applied triage",
+    "noRuns": "Nothing has been applied yet.",
+    "selectMail": "Select the mail from {{sender}}: {{subject}}",
+    "unknownSender": "(no sender)",
+    "noSubject": "(no subject)",
+    "hasAttachments": "Has attachments",
+    "copyTo": "Copy to {{label}}: {{subject}}",
+    "dispositionOf": "Action for: {{subject}}",
+    "columns": {
+      "from": "From",
+      "subject": "Subject",
+      "copyTo": "Copy to",
+      "action": "Action"
+    },
+    "disposition": {
+      "keep": "Keep in inbox",
+      "archive": "Move to archive",
+      "archiveTo": "Move to {{folder}}",
+      "trash": "Move to Trash"
+    },
+    "reason": {
+      "spam": "spam",
+      "advertising": "advertising",
+      "notification": "notification",
+      "login_code": "login code",
+      "document": "document",
+      "invoice": "invoice",
+      "personal": "personal",
+      "other": "other",
+      "llm_failed": "AI did not answer",
+      "llm_unusable": "AI answer unusable",
+      "archive_unavailable": "archive folder unavailable"
+    },
+    "preview": {
+      "title": "Change your mailbox?",
+      "warning": "Your mailbox will be changed. Moved mail leaves the inbox; delete moves to Trash.",
+      "copied": "{{count}} copied to {{label}}",
+      "archived": "{{count}} moved to {{folder}}",
+      "trashed": "{{count}} moved to Trash ({{folder}})",
+      "create": "These folders will be created:",
+      "confirm": "Apply {{count}} changes"
+    },
+    "outcome": {
+      "succeeded": "Applied.",
+      "partial": "Partly applied.",
+      "failed": "Nothing was applied.",
+      "interrupted": "Interrupted: the server stopped before the rest was done."
+    },
+    "counts": {
+      "archive": "{{count}} archived",
+      "trash": "{{count}} trashed",
+      "keep": "{{count}} kept with copies",
+      "copies": "{{count}} copies",
+      "stale": "{{count}} skipped (changed meanwhile)",
+      "failed": "{{count}} failed",
+      "notApplied": "{{count}} not applied",
+      "nothing": "Nothing changed."
+    },
+    "problem": "{{sender}}: {{subject}}: {{result}} ({{code}})",
+    "resultKind": {
+      "applied": "applied",
+      "stale": "skipped",
+      "failed": "failed",
+      "not_applied": "not applied"
+    },
+    "code": {
+      "none": "unknown",
+      "uidvalidity_changed": "the inbox was renumbered; analyze again",
+      "uid_gone": "the mail is no longer in the inbox",
+      "flagged_deleted": "the mail is flagged as deleted",
+      "already_applied": "its copies already exist",
+      "unknown_target": "a target folder is no longer configured",
+      "trash_unknown": "no Trash folder is known",
+      "archive_unavailable": "the archive folder cannot be resolved",
+      "folder_create_failed": "a folder could not be created",
+      "copy_failed": "the server refused the copy",
+      "move_failed": "the server refused the move",
+      "expunge_failed": "copied, but the original could not be removed",
+      "connection_lost": "the connection was lost",
+      "shutting_down": "the server was stopping"
+    }
   }
 }

@@ -93,7 +93,12 @@
     "password_required": "Das gespeicherte Passwort wird nur für den gespeicherten Server, Port, Sicherheit und Benutzernamen verwendet. Gib das Passwort ein.",
     "no_folders": "Für dieses Postfach ist kein Ordner ausgewählt.",
     "export_running": "Es läuft bereits ein Export. Warte, bis sein Download fertig ist.",
-    "ticket_invalid": "Der Download-Link ist abgelaufen. Starte den Download noch einmal."
+    "ticket_invalid": "Der Download-Link ist abgelaufen. Starte den Download noch einmal.",
+    "llm_disabled": "Die KI-Posteingangs-Triage ist auf diesem Server nicht eingerichtet.",
+    "apply_unsupported": "Der Server unterstützt weder MOVE noch UIDPLUS, daher lassen sich Mails nicht sicher ändern.",
+    "llm_failed": "Der KI-Dienst hat nicht geantwortet.",
+    "llm_timeout": "Der KI-Dienst hat zu lange gebraucht.",
+    "connection_lost": "Die Verbindung zum Server wurde unterbrochen."
   },
   "accounts": {
     "create": "Postfach hinzufügen",
@@ -287,5 +292,110 @@
     "broken": "Diese Nachricht ist beschädigt und wird als Rohtext angezeigt.",
     "truncated": "Der Text endet hier; lade die .eml für die ganze Nachricht herunter.",
     "noContent": "Diese Nachricht hat keinen anzeigbaren Text. Lade die .eml herunter, um sie in einem Mailprogramm zu öffnen."
+  },
+  "triage": {
+    "titleOf": "Posteingangs-Triage: {{name}}",
+    "open": "Triage",
+    "openNamed": "Posteingang von {{name}} aufräumen",
+    "showHistory": "Verlauf angewendeter Triage",
+    "intro": "Die Triage arbeitet am echten Posteingang des Postfachs, unabhängig vom Postfach-Archiv, und berührt das Archiv nie. Die KI schlägt Kopien in deine Paperless- und Kontor-Ordner vor und für jede Mail, sie zu behalten, abzulegen oder zu löschen; Löschen heißt immer: in den Papierkorb verschieben. Nichts ändert sich, bevor du einen Stapel bestätigst. Führe sie vor einem Backup aus, damit Gelöschtes nie ins Archiv gelangt.",
+    "analyze": "Posteingang analysieren",
+    "analyzeAgain": "Erneut analysieren",
+    "analyzing": "Der Posteingang wird gelesen und die KI gefragt. Das kann einige Minuten dauern.",
+    "llmError": {
+      "llm_failed": "Der KI-Dienst hat nicht geantwortet. Es wird nichts vorgeschlagen; die Mails werden unverändert angezeigt.",
+      "llm_timeout": "Der KI-Dienst hat zu lange gebraucht. Mails, an die er nicht mehr kam, werden unverändert angezeigt."
+    },
+    "cannotApply": "Dieser Server unterstützt weder MOVE noch UIDPLUS, daher kann Postfach Mails nicht sicher verschieben. Die Vorschläge sind nur Anregungen.",
+    "trashInBackup": "Der Papierkorb gehört zum Backup dieses Postfachs (direkt oder über einen übergeordneten Ordner mit \"Unterordner einbeziehen\"). Gelöschte Mails würden trotzdem im Archiv landen. Nimm den Papierkorb aus den Backup-Ordnern.",
+    "noTrash": "Für dieses Postfach ist kein Papierkorb bekannt, daher wird Löschen nicht angeboten. Lege einen in den Postfach-Einstellungen fest.",
+    "empty": "Der Posteingang ist leer.",
+    "selected": "{{count}} von {{total}} Mails für eine Änderung ausgewählt",
+    "selectAll": "Alle auswählen",
+    "selectNone": "Keine auswählen",
+    "review": "Prüfen und anwenden",
+    "hasMore": "Im Posteingang warten weitere Mails.",
+    "loadNext": "Nächste {{count}} laden",
+    "history": "Angewendete Triage",
+    "noRuns": "Es wurde noch nichts angewendet.",
+    "selectMail": "Mail von {{sender}} auswählen: {{subject}}",
+    "unknownSender": "(kein Absender)",
+    "noSubject": "(kein Betreff)",
+    "hasAttachments": "Hat Anhänge",
+    "copyTo": "Nach {{label}} kopieren: {{subject}}",
+    "dispositionOf": "Aktion für: {{subject}}",
+    "columns": {
+      "from": "Von",
+      "subject": "Betreff",
+      "copyTo": "Kopieren nach",
+      "action": "Aktion"
+    },
+    "disposition": {
+      "keep": "Im Posteingang lassen",
+      "archive": "Ins Archiv verschieben",
+      "archiveTo": "Nach {{folder}} verschieben",
+      "trash": "In den Papierkorb"
+    },
+    "reason": {
+      "spam": "Spam",
+      "advertising": "Werbung",
+      "notification": "Benachrichtigung",
+      "login_code": "Anmeldecode",
+      "document": "Dokument",
+      "invoice": "Rechnung",
+      "personal": "persönlich",
+      "other": "sonstiges",
+      "llm_failed": "KI hat nicht geantwortet",
+      "llm_unusable": "KI-Antwort unbrauchbar",
+      "archive_unavailable": "Archiv-Ordner nicht verfügbar"
+    },
+    "preview": {
+      "title": "Postfach ändern?",
+      "warning": "Dein Postfach wird geändert. Verschobene Mails verlassen den Posteingang; Löschen verschiebt in den Papierkorb.",
+      "copied": "{{count}} nach {{label}} kopiert",
+      "archived": "{{count}} nach {{folder}} verschoben",
+      "trashed": "{{count}} in den Papierkorb verschoben ({{folder}})",
+      "create": "Diese Ordner werden angelegt:",
+      "confirm": "{{count}} Änderungen anwenden"
+    },
+    "outcome": {
+      "succeeded": "Angewendet.",
+      "partial": "Teilweise angewendet.",
+      "failed": "Nichts wurde angewendet.",
+      "interrupted": "Unterbrochen: Der Server wurde angehalten, bevor der Rest erledigt war."
+    },
+    "counts": {
+      "archive": "{{count}} abgelegt",
+      "trash": "{{count}} gelöscht",
+      "keep": "{{count}} mit Kopien behalten",
+      "copies": "{{count}} Kopien",
+      "stale": "{{count}} übersprungen (inzwischen geändert)",
+      "failed": "{{count}} fehlgeschlagen",
+      "notApplied": "{{count}} nicht angewendet",
+      "nothing": "Nichts geändert."
+    },
+    "problem": "{{sender}}: {{subject}}: {{result}} ({{code}})",
+    "resultKind": {
+      "applied": "angewendet",
+      "stale": "übersprungen",
+      "failed": "fehlgeschlagen",
+      "not_applied": "nicht angewendet"
+    },
+    "code": {
+      "none": "unbekannt",
+      "uidvalidity_changed": "der Posteingang wurde neu nummeriert; erneut analysieren",
+      "uid_gone": "die Mail ist nicht mehr im Posteingang",
+      "flagged_deleted": "die Mail ist als gelöscht markiert",
+      "already_applied": "die Kopien existieren bereits",
+      "unknown_target": "ein Zielordner ist nicht mehr eingerichtet",
+      "trash_unknown": "kein Papierkorb bekannt",
+      "archive_unavailable": "der Archiv-Ordner lässt sich nicht bestimmen",
+      "folder_create_failed": "ein Ordner konnte nicht angelegt werden",
+      "copy_failed": "der Server hat das Kopieren abgelehnt",
+      "move_failed": "der Server hat das Verschieben abgelehnt",
+      "expunge_failed": "kopiert, aber das Original ließ sich nicht entfernen",
+      "connection_lost": "die Verbindung wurde unterbrochen",
+      "shutting_down": "der Server wurde gerade angehalten"
+    }
   }
 }
