@@ -38,6 +38,7 @@ type Service struct {
 	Guard   CopyGuard
 	// Runs is the log of applied triage; Metrics may be nil.
 	Runs    *RunStore
+	Rules   *RuleStore
 	Metrics *Metrics
 	Logger  *slog.Logger
 	Now     func() time.Time

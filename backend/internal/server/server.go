@@ -163,7 +163,7 @@ func (s *Server) buildServices() (*services, error) {
 	}
 	svc.triage = &triage.Service{
 		Accounts: svc.accounts, Dialer: s.dialer, LLM: s.llm, Guard: triageRuns, Runs: triageRuns,
-		Metrics: triage.NewMetrics(svc.registry), Logger: s.logger,
+		Rules: triage.NewRuleStore(s.db), Metrics: triage.NewMetrics(svc.registry), Logger: s.logger,
 	}
 	engine := backup.NewEngine(backup.EngineConfig{
 		DB: s.db, Dialer: s.dialer, Accounts: svc.accounts, Blobs: blobs, Runs: svc.runs,
@@ -215,6 +215,10 @@ func (s *Server) buildRoutes(svc *services) (http.Handler, []string) {
 	apiMux.HandleFunc("POST /api/v1/accounts/{id}/triage", triageHandler.Propose)
 	apiMux.HandleFunc("POST /api/v1/accounts/{id}/triage/apply", triageHandler.Apply)
 	apiMux.HandleFunc("GET /api/v1/accounts/{id}/triage/runs", triageHandler.Runs)
+	apiMux.HandleFunc("GET /api/v1/accounts/{id}/triage/rules", triageHandler.ListRules)
+	apiMux.HandleFunc("POST /api/v1/accounts/{id}/triage/rules", triageHandler.CreateRule)
+	apiMux.HandleFunc("PUT /api/v1/accounts/{id}/triage/rules/{ruleId}", triageHandler.UpdateRule)
+	apiMux.HandleFunc("DELETE /api/v1/accounts/{id}/triage/rules/{ruleId}", triageHandler.DeleteRule)
 
 	messagesHandler := messages.NewHandler(svc.archive, svc.blobs, s.logger)
 	apiMux.HandleFunc("GET /api/v1/messages", messagesHandler.Search)

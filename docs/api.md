@@ -27,6 +27,9 @@ Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stab
 | `ticket_invalid` | 410 | Export download with an unknown, used or expired ticket |
 | `body_too_large` | 413 | JSON body over 1 MiB |
 | `auth_failed`, `connect_failed`, `tls_failed`, `tls_required`, `timeout`, `protocol_error`, `credentials_unreadable` | 422 | Connection test and folder list, see [Mailbox accounts](#mailbox-accounts) |
+| `unknown_target` | 400 | A triage rule names a copy target the mailbox does not have |
+| `rule_exists` | 409 | A triage rule with the same match exists |
+| `rule_limit` | 409 | The mailbox has 500 triage rules |
 | `llm_disabled` | 503 | Any triage route while no LLM endpoint is configured |
 | `apply_unsupported` | 409 | Triage apply on a server with neither `MOVE` nor `UIDPLUS` |
 | `rate_limited` | 429 | Login or sign-up over the per-IP budget (with `Retry-After`) |
@@ -231,6 +234,30 @@ For each mail the copies are made first, then the disposition (`UID MOVE`, or `U
 - `counts`: `archive`, `trash`, `keep` are applied mails by disposition, `copies` the copies made, the rest are mails by result.
 
 `TriageRun` (history): `{id, state, errorCode, startedAt, finishedAt, counts}` with the same `counts`; `errorCode` is `connection_lost` when the connection was lost, `timeout` when the apply ran out of time, empty otherwise. The log holds identifiers, enums and counts only; the newest 100 runs per mailbox are kept and the log is deleted with the mailbox. `GET /accounts/{id}/triage/runs` answers `404 not_found` for another user's mailbox and `503 llm_disabled` while no LLM endpoint is configured.
+
+### Triage rules
+
+Per mailbox, a rule maps a sender and an optional subject to a proposal. Rules hold sender addresses and subject patterns; they never appear in logs, metrics or error texts and are deleted with the mailbox.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/accounts/{id}/triage/rules` | `{items: [Rule]}`, the most specific first |
+| POST | `/accounts/{id}/triage/rules` | Create a rule → `201 Rule` |
+| PUT | `/accounts/{id}/triage/rules/{ruleId}` | Replace the match, the action and (when given) `enabled` → `200 Rule`; `hits` and `lastUsedAt` stay |
+| DELETE | `/accounts/{id}/triage/rules/{ruleId}` | `204` |
+
+Body of create and update: `{senderKind: "address" | "domain", sender, subject?, copyTo?: [key], disposition: "keep" | "archive" | "trash", enabled?}`.
+
+- `sender` is trimmed and lower-cased. An `address` is a mail address; a `domain` (a leading `@` is dropped) has at least two labels and also matches its subdomains.
+- `subject` (at most 200 characters, empty = any) matches when the subject contains it, ignoring case. With both set, both must match.
+- `copyTo` holds target keys of the mailbox's triage settings (at most 11), checked on write (`400 unknown_target`). A rule may be `keep` without copies: matching mails then stay in the inbox and are not sent to the LLM.
+- `enabled` defaults to `true` on create; omitted on update it keeps the current state.
+
+`Rule`: `{id, senderKind, sender, subject, copyTo, disposition, enabled, hits, lastUsedAt, createdAt, updatedAt}`; `lastUsedAt` is `null` until a proposal used the rule. `copyTo` may contain keys of targets removed since; they are ignored.
+
+When several rules match a mail, the most specific wins: an address before a domain, a longer domain before a shorter one, a longer subject before a shorter or no subject, then the newest rule.
+
+Errors: `400 invalid_input` (the message names the field), `400 unknown_target`, `404 not_found` (another user's mailbox or rule), `409 not_imap`, `409 rule_exists` (a rule with the same kind, sender and subject, ignoring case), `409 rule_limit` (500 rules per mailbox), `503 llm_disabled`.
 
 ## Search
 

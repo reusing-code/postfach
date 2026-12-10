@@ -124,6 +124,12 @@ func (h *Handler) writeError(w http.ResponseWriter, accountID string, err error)
 		httputil.WriteError(h.logger, w, http.StatusConflict, "apply_unsupported", "the server supports neither MOVE nor UIDPLUS, so mail cannot be changed safely")
 	case errors.Is(err, ErrShuttingDown):
 		httputil.WriteError(h.logger, w, http.StatusServiceUnavailable, "shutting_down", "the server is shutting down")
+	case errors.Is(err, ErrRuleExists):
+		httputil.WriteError(h.logger, w, http.StatusConflict, "rule_exists", "a rule with this match exists")
+	case errors.Is(err, ErrRuleLimit):
+		httputil.WriteError(h.logger, w, http.StatusConflict, "rule_limit", "the mailbox has the maximum number of rules")
+	case errors.Is(err, ErrUnknownTarget):
+		httputil.WriteError(h.logger, w, http.StatusBadRequest, "unknown_target", "a copy target is not configured for this mailbox")
 	case errors.Is(err, accounts.ErrNotIMAP):
 		httputil.WriteError(h.logger, w, http.StatusConflict, "not_imap", "this account is an import and has no mailbox connection")
 	case errors.Is(err, accounts.ErrUndecryptable):
