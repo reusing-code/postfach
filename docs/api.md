@@ -30,7 +30,6 @@ Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stab
 | `unknown_target` | 400 | A triage rule names a copy target the mailbox does not have |
 | `rule_exists` | 409 | A triage rule with the same match exists |
 | `rule_limit` | 409 | The mailbox has 500 triage rules |
-| `llm_disabled` | 503 | Any triage route while no LLM endpoint is configured |
 | `apply_unsupported` | 409 | Triage apply on a server with neither `MOVE` nor `UIDPLUS` |
 | `rate_limited` | 429 | Login or sign-up over the per-IP budget (with `Retry-After`) |
 | `internal_error` | 500 | An error on the server (logged without private data) |
@@ -47,7 +46,7 @@ Backup runs carry their own `errorCode` (see [Backups](#backups)).
 | GET | `/readyz` | Readiness: `200 {"status":"ok"}` when the database answers and the data directory is writable, else `503` |
 | GET | `/metrics` | Prometheus metrics (HTTP, Go runtime, archive and backup metrics; see [self-hosting](self-hosting.md#health-metrics-and-logs)) |
 | GET | `/api/version` | `{"version", "commit"?, "buildDate"?}` |
-| GET | `/capabilities` | Protected. `{"llm": bool}`: whether an LLM endpoint is configured (`LLM_BASE_URL`); the web UI shows the AI features only when it is `true` |
+| GET | `/capabilities` | Protected. `{"llm": bool}`: whether an LLM endpoint is configured (`LLM_BASE_URL`), so triage sends mails no rule matches to it; without one, triage runs on rules only |
 
 ## Authentication
 
@@ -169,7 +168,7 @@ Start errors: `404 not_found` (unknown or another user's mailbox), `409 backup_r
 
 ## Inbox triage
 
-Only available when an LLM endpoint is configured (see [self-hosting](self-hosting.md#llm-endpoint-and-the-data-sent-to-it)); otherwise every triage route answers `503 llm_disabled`, before any lookup of the mailbox.
+Available on every server. Mails no [rule](#triage-rules) matches go to the LLM when one is configured (see [self-hosting](self-hosting.md#llm-endpoint-and-the-data-sent-to-it)); without one they are proposed as `keep` (reason `no_rule`).
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -199,13 +198,13 @@ Proposing is read-only: the inbox is opened with `EXAMINE` and read with `BODY.P
 - `items` are the mails of the inbox above `afterUid` in UID order, at most 200 per call; mails flagged `\Deleted` by someone else are left out. `hasMore` says more mail remains, `nextAfterUid` is the cursor for the next call (0 when `hasMore` is false). `uidValidity` is the inbox's; a cursor from another `UIDVALIDITY` is meaningless.
 - `date` is the date the archive sorts by: the `Date` header, else the internal date, in UTC. `archiveFolder` is the archive pattern for that date's year with the server's hierarchy delimiter, set for every mail (also a kept one, so the user can switch it to archive) unless it cannot be resolved; `destinations` lists the archive folder of every mail.
 - `disposition` is `keep`, `archive` or `trash`. `copyTo` holds target keys (`paperless` or the ID of a Kontor target); copies happen first, the disposition afterwards. `trash` is only proposed when a Trash folder is known; `trashFolder` is `null` otherwise.
-- `source` is `rule` (a rule made the proposal; `ruleId` names it) or `llm`.
-- `reason` is one of `spam`, `advertising`, `notification`, `login_code`, `document`, `invoice`, `personal`, `other`, or set by the server: `rule` (the rule's action), `llm_failed` (the LLM did not answer, see `llmError`), `llm_unusable` (the answer for this mail was unusable after a retry), `archive_unavailable` (the archive folder could not be resolved), `trash_unavailable` (a rule said trash, but no Trash folder is known). The last four are `keep`; the LLM ones without copies, the rule ones with the rule's copies. A rule's copy keys whose target was removed are left out.
+- `source` is `rule` (a rule made the proposal; `ruleId` names it), `llm`, or `none` (no rule matched and no LLM is configured).
+- `reason` is one of `spam`, `advertising`, `notification`, `login_code`, `document`, `invoice`, `personal`, `other`, or set by the server: `rule` (the rule's action), `no_rule` (no rule matched and no LLM is configured), `llm_failed` (the LLM did not answer, see `llmError`), `llm_unusable` (the answer for this mail was unusable after a retry), `archive_unavailable` (the archive folder could not be resolved), `trash_unavailable` (a rule said trash, but no Trash folder is known). The last four are `keep`; the LLM ones without copies, the rule ones with the rule's copies. A rule's copy keys whose target was removed are left out.
 - `llmError` (`llm_failed` or `llm_timeout`) is present when the LLM call failed; the answer is still `200` with every mail not yet proposed as `keep`. Nothing is ever applied by a proposal.
 - `canApply` is `false` when the server has neither `MOVE` nor `UIDPLUS`; proposals are suggestions only then.
 - `destinations` lists the folders an apply would use (target folders, Trash, the archive folders of the items) and whether each exists; missing ones would be created. `trashInBackup` is `true` when the Trash folder is selected for backup, directly or through a parent with `includeSubfolders`: trashed mail would then reach the archive.
 
-Errors: `404 not_found`, `409 not_imap`, `409 account_disabled`, `409 backup_running` (a backup or another triage holds the mailbox), `503 llm_disabled`, `422` with a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `tls_required`, `timeout`, `protocol_error`, `folder_missing` for an inbox that cannot be opened) or `credentials_unreadable`, `400 invalid input` for a malformed body.
+Errors: `404 not_found`, `409 not_imap`, `409 account_disabled`, `409 backup_running` (a backup or another triage holds the mailbox), `422` with a connection code (`auth_failed`, `connect_failed`, `tls_failed`, `tls_required`, `timeout`, `protocol_error`, `folder_missing` for an inbox that cannot be opened) or `credentials_unreadable`, `400 invalid input` for a malformed body.
 
 ### Applying a proposal
 
@@ -229,12 +228,12 @@ For each mail the copies are made first, then the disposition (`UID MOVE`, or `U
 ```
 
 - A batch in which nothing is left to do after the check (every mail stale, or failed at the check, e.g. a repeat of an applied batch) changes nothing on the mailbox and is not logged: `runId` is then missing (the `state` is still computed from the results: `succeeded` when all are stale, `failed` when mails failed). So repeats do not push real runs out of the newest-100 window.
-- The answer is `200` also when mails failed; only a problem before anything was written is an error: `404 not_found`, `409 not_imap`, `409 account_disabled`, `409 backup_running`, `409 apply_unsupported` (the server has neither `MOVE` nor `UIDPLUS`; nothing was changed), `503 llm_disabled`, `503 shutting_down`, `422` with a connection code, `400 invalid_input`.
+- The answer is `200` also when mails failed; only a problem before anything was written is an error: `404 not_found`, `409 not_imap`, `409 account_disabled`, `409 backup_running`, `409 apply_unsupported` (the server has neither `MOVE` nor `UIDPLUS`; nothing was changed), `503 shutting_down`, `422` with a connection code, `400 invalid_input`.
 - `result` is `applied`, `stale`, `failed` or `not_applied`; `code` says why: stale: `uidvalidity_changed`, `uid_gone`, `flagged_deleted`, `already_applied` (a kept mail whose copies already exist); failed: `unknown_target` (a key is no longer configured), `trash_unknown`, `archive_unavailable`, `folder_create_failed`, `copy_failed`, `move_failed`, `expunge_failed` (only on a server without `MOVE`: the copy in the destination exists, but the original could not be flagged or expunged, or the connection dropped at that step; the original may still be in the inbox, flagged `\Deleted` or not; it is not retried and a repeat does not copy it again, so tidy it up in the mail client); not applied: `connection_lost` (including a timeout of the apply), `shutting_down`. A mail not applied was not changed by the steps that are known to have finished; when the connection dropped during the very command that copies it, the server may still have executed it, so look in the target folder before applying again. The run log has what was done.
 - `state` of the run: `succeeded` (nothing failed or not applied), `partial`, `failed` (nothing applied), `interrupted` (the server stopped; runs left running by a crash are marked interrupted at startup).
 - `counts`: `archive`, `trash`, `keep` are applied mails by disposition, `copies` the copies made, the rest are mails by result.
 
-`TriageRun` (history): `{id, state, errorCode, startedAt, finishedAt, counts}` with the same `counts`; `errorCode` is `connection_lost` when the connection was lost, `timeout` when the apply ran out of time, empty otherwise. The log holds identifiers, enums and counts only; the newest 100 runs per mailbox are kept and the log is deleted with the mailbox. `GET /accounts/{id}/triage/runs` answers `404 not_found` for another user's mailbox and `503 llm_disabled` while no LLM endpoint is configured.
+`TriageRun` (history): `{id, state, errorCode, startedAt, finishedAt, counts}` with the same `counts`; `errorCode` is `connection_lost` when the connection was lost, `timeout` when the apply ran out of time, empty otherwise. The log holds identifiers, enums and counts only; the newest 100 runs per mailbox are kept and the log is deleted with the mailbox. `GET /accounts/{id}/triage/runs` answers `404 not_found` for another user's mailbox.
 
 ### Triage rules
 
@@ -258,7 +257,7 @@ Body of create and update: `{senderKind: "address" | "domain", sender, subject?,
 
 When several rules match a mail, the most specific wins: an address before a domain, a longer domain before a shorter one, a longer subject before a shorter or no subject, then the newest rule.
 
-Errors: `400 invalid_input` (the message names the field), `400 unknown_target`, `404 not_found` (another user's mailbox or rule), `409 not_imap`, `409 rule_exists` (a rule with the same kind, sender and subject, ignoring case), `409 rule_limit` (500 rules per mailbox), `503 llm_disabled`.
+Errors: `400 invalid_input` (the message names the field), `400 unknown_target`, `404 not_found` (another user's mailbox or rule), `409 not_imap`, `409 rule_exists` (a rule with the same kind, sender and subject, ignoring case), `409 rule_limit` (500 rules per mailbox).
 
 ## Search
 

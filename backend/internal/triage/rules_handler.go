@@ -99,9 +99,6 @@ func (h *Handler) readRule(w http.ResponseWriter, r *http.Request) (RuleInput, b
 
 // ListRules is GET /accounts/{id}/triage/rules.
 func (h *Handler) ListRules(w http.ResponseWriter, r *http.Request) {
-	if h.llmDisabled(w) {
-		return
-	}
 	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
 	if !ok {
 		return
@@ -116,9 +113,6 @@ func (h *Handler) ListRules(w http.ResponseWriter, r *http.Request) {
 
 // CreateRule is POST /accounts/{id}/triage/rules.
 func (h *Handler) CreateRule(w http.ResponseWriter, r *http.Request) {
-	if h.llmDisabled(w) {
-		return
-	}
 	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
 	if !ok {
 		return
@@ -138,9 +132,6 @@ func (h *Handler) CreateRule(w http.ResponseWriter, r *http.Request) {
 
 // UpdateRule is PUT /accounts/{id}/triage/rules/{ruleId}.
 func (h *Handler) UpdateRule(w http.ResponseWriter, r *http.Request) {
-	if h.llmDisabled(w) {
-		return
-	}
 	id, ruleID, ok := h.ruleIDs(w, r)
 	if !ok {
 		return
@@ -160,9 +151,6 @@ func (h *Handler) UpdateRule(w http.ResponseWriter, r *http.Request) {
 
 // DeleteRule is DELETE /accounts/{id}/triage/rules/{ruleId}.
 func (h *Handler) DeleteRule(w http.ResponseWriter, r *http.Request) {
-	if h.llmDisabled(w) {
-		return
-	}
 	id, ruleID, ok := h.ruleIDs(w, r)
 	if !ok {
 		return

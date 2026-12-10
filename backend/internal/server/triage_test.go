@@ -106,18 +106,46 @@ func TestTriageErrors(t *testing.T) {
 	expectError(t, a.request(t, http.MethodPost, "/api/v1/accounts/"+acc.ID+"/triage", "", ""), http.StatusUnauthorized, "")
 }
 
-func TestTriageDisabledLLMAnswers503BeforeAnyLookup(t *testing.T) {
+func TestTriageWithoutLLMUsesRulesOnly(t *testing.T) {
 	srv := imapfake.New(t)
-	a := newIMAPApp(t, srv)
+	srv.Append("INBOX", []byte("From: shop@example.com\r\nSubject: Invoice\r\nDate: Mon, 02 Jun 2025 10:00:00 +0000\r\n\r\nruled body"), time.Now())
+	srv.Append("INBOX", []byte("From: friend@example.org\r\nSubject: Hi\r\n\r\ncanary-unmatched-body"), time.Now())
+	logs, logger := captureLogs()
+	a := newIMAPApp(t, srv, withLogger(logger))
 	_, token := a.register(t, "a@example.com")
-	acc := a.createAccount(t, token, accountBody(srv, "Mail", imapfake.DefaultPassword, ""))
-	for _, id := range []string{acc.ID, uuid.NewString()} {
-		expectError(t, a.request(t, http.MethodPost, "/api/v1/accounts/"+id+"/triage", token, ""), http.StatusServiceUnavailable, "llm_disabled")
+	acc := a.createAccount(t, token, accountBody(srv, "Mail", imapfake.DefaultPassword, triageSettings))
+	expectStatus(t, a.request(t, http.MethodPost, rulesPath(acc.ID), token, `{"senderKind":"domain","sender":"example.com","copyTo":["paperless"],"disposition":"archive"}`), http.StatusCreated)
+
+	rec := a.request(t, http.MethodPost, "/api/v1/accounts/"+acc.ID+"/triage", token, "")
+	expectStatus(t, rec, http.StatusOK)
+	var p triage.Proposal
+	decode(t, rec, &p)
+	if len(p.Items) != 2 || p.LLMError != "" {
+		t.Fatalf("proposal = %+v", p)
 	}
-	expectError(t, a.request(t, http.MethodPost, "/api/v1/accounts/not-a-uuid/triage", token, ""), http.StatusServiceUnavailable, "llm_disabled")
-	if len(srv.Calls()) != 0 {
-		t.Errorf("IMAP commands = %v", srv.Commands())
+	ruled, rest := p.Items[0], p.Items[1]
+	if ruled.Source != triage.SourceRule || ruled.Disposition != "archive" || len(ruled.CopyTo) != 1 || ruled.ArchiveFolder != "archive/2025" {
+		t.Errorf("ruled item = %+v", ruled)
 	}
+	if rest.Source != triage.SourceNone || rest.Disposition != "keep" || rest.Reason != triage.ReasonNoRule || len(rest.CopyTo) != 0 {
+		t.Errorf("unmatched item = %+v", rest)
+	}
+	if strings.Contains(srv.Wire(), "canary-unmatched-body") {
+		t.Error("an excerpt was read without an LLM")
+	}
+	if !strings.Contains(logs.String(), "llm_calls=0") {
+		t.Errorf("log:\n%s", logs.String())
+	}
+
+	rec = a.request(t, http.MethodPost, applyPath(acc.ID), token, applyBody(fmt.Sprintf(`{"uid":%d,"uidValidity":%d,"copyTo":["paperless"],"disposition":"archive"}`, ruled.UID, p.UIDValidity)))
+	expectStatus(t, rec, http.StatusOK)
+	var res triage.ApplyResult
+	decode(t, rec, &res)
+	if res.State != triage.RunSucceeded || res.Items[0].Result != triage.ResultApplied {
+		t.Errorf("apply = %+v", res)
+	}
+	expectStatus(t, a.request(t, http.MethodGet, "/api/v1/accounts/"+acc.ID+"/triage/runs", token, ""), http.StatusOK)
+	expectError(t, a.request(t, http.MethodPost, "/api/v1/accounts/"+uuid.NewString()+"/triage", token, ""), http.StatusNotFound, "not_found")
 }
 
 func TestTriageIsExclusiveWithBackupsAndItself(t *testing.T) {

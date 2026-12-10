@@ -1,6 +1,8 @@
-// Package triage proposes actions for the mails of a live inbox with the
-// operator's LLM. Proposing reads the mailbox without changing it and keeps
-// nothing: excerpts and metadata live in local variables of one request.
+// Package triage proposes actions for the mails of a live inbox from the
+// mailbox's rules and, for the rest, the operator's LLM when one is
+// configured. Proposing reads the mailbox without changing it and keeps
+// nothing about the mails: excerpts and metadata live in local variables of
+// one request.
 package triage
 
 import (
@@ -52,12 +54,16 @@ const (
 	// said trash, but no Trash folder is known.
 	ReasonRule             = "rule"
 	ReasonTrashUnavailable = "trash_unavailable"
+	// ReasonNoRule: no rule matched and no LLM is configured.
+	ReasonNoRule = "no_rule"
 )
 
 // Sources of a proposal item.
 const (
 	SourceRule = "rule"
 	SourceLLM  = "llm"
+	// SourceNone: no rule matched and no LLM is configured.
+	SourceNone = "none"
 )
 
 var modelReasons = []string{ReasonSpam, ReasonAdvertising, ReasonNotification, ReasonLoginCode, ReasonDocument, ReasonInvoice, ReasonPersonal, ReasonOther}
@@ -73,8 +79,6 @@ var (
 	ErrBusy = errors.New("the mailbox is busy")
 	// ErrAccountDisabled: the mailbox is disabled.
 	ErrAccountDisabled = errors.New("account is disabled")
-	// ErrLLMDisabled: no LLM endpoint is configured.
-	ErrLLMDisabled = errors.New("llm is not configured")
 )
 
 type TargetInfo struct {

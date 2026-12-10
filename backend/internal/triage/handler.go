@@ -29,21 +29,8 @@ type ProposeRequest struct {
 
 const maxRequestBytes = 4 << 10
 
-// llmDisabled answers 503 and reports whether it did. It runs before any
-// account lookup so a disabled feature reveals nothing about accounts.
-func (h *Handler) llmDisabled(w http.ResponseWriter) bool {
-	if h.svc.LLM != nil && h.svc.LLM.Enabled() {
-		return false
-	}
-	httputil.WriteError(h.logger, w, http.StatusServiceUnavailable, "llm_disabled", "inbox triage is not configured on this server")
-	return true
-}
-
 // Propose is POST /accounts/{id}/triage.
 func (h *Handler) Propose(w http.ResponseWriter, r *http.Request) {
-	if h.llmDisabled(w) {
-		return
-	}
 	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
 	if !ok {
 		return
@@ -64,9 +51,6 @@ func (h *Handler) Propose(w http.ResponseWriter, r *http.Request) {
 // Apply is POST /accounts/{id}/triage/apply: 200 with a result per mail,
 // also when some mails failed.
 func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
-	if h.llmDisabled(w) {
-		return
-	}
 	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
 	if !ok {
 		return
@@ -91,9 +75,6 @@ func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
 // Runs is GET /accounts/{id}/triage/runs: the log of applied triage, newest
 // first.
 func (h *Handler) Runs(w http.ResponseWriter, r *http.Request) {
-	if h.llmDisabled(w) {
-		return
-	}
 	id, ok := httputil.PathUUID(h.logger, w, r, "id", "invalid account id")
 	if !ok {
 		return

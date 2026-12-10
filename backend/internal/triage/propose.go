@@ -65,6 +65,8 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
+func (s *Service) llmEnabled() bool { return s.LLM != nil && s.LLM.Enabled() }
+
 func (s *Service) guard() CopyGuard {
 	if s.Guard != nil {
 		return s.Guard
@@ -114,7 +116,7 @@ type inbox struct {
 // readInbox connects read-only, reads the folders and the next mails of the
 // inbox, matches them against the rules and closes the connection before
 // the caller talks to the LLM. Excerpts are read only for unmatched mails.
-func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterUID uint32, rules []Rule) (inbox, error) {
+func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterUID uint32, rules []Rule, excerpts bool) (inbox, error) {
 	in := inbox{ruled: map[uint32]Rule{}}
 	sess, err := s.Dialer.Connect(ctx, params)
 	if err != nil {
@@ -154,6 +156,9 @@ func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterU
 			in.rest = append(in.rest, m)
 		}
 	}
+	if !excerpts {
+		return in, nil
+	}
 	raw, err := sess.FetchExcerpts(in.rest, textExcerptBytes, htmlExcerptBytes)
 	if err != nil {
 		return in, err
@@ -168,7 +173,8 @@ func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterU
 }
 
 // Propose reads the next mails of the inbox, applies the mailbox's rules and
-// asks the LLM for an action for every mail no rule matched. It changes
+// asks the LLM, when one is configured, for an action for every mail no rule
+// matched; without an LLM those are keep/no_rule. It changes
 // nothing on the server; it stores only the hit counts of the rules.
 func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUID uint32) (Proposal, error) {
 	start := time.Now()
@@ -191,7 +197,8 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 			return Proposal{}, err
 		}
 	}
-	in, err := s.readInbox(ctx, params, afterUID, rules)
+	useLLM := s.llmEnabled()
+	in, err := s.readInbox(ctx, params, afterUID, rules, useLLM)
 	if err != nil {
 		s.Logger.Info("triage read failed", "user_id", userID, "account_id", accountID, "code", imapx.Code(err))
 		return Proposal{}, err
@@ -229,7 +236,14 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 		o.dispositions = append(o.dispositions, DispTrash)
 	}
 
-	run := s.classify(ctx, in, targets, o)
+	run := classification{decisions: map[uint32]decision{}}
+	if useLLM {
+		run = s.classify(ctx, in, targets, o)
+	} else {
+		for _, m := range in.rest {
+			run.decisions[m.UID] = decision{disposition: DispKeep, reason: ReasonNoRule, source: SourceNone}
+		}
+	}
 	hits := map[string]int{}
 	for uid, r := range in.ruled {
 		run.decisions[uid] = ruleDecision(r, o)

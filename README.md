@@ -12,7 +12,7 @@ Postfach is a self-hosted, web-based archive for your personal email. It backs u
 - **Safe message view:** HTML mail is sanitised and shown in a sandbox, remote images are blocked until you allow them per message, attachments are always downloads, and the original `.eml` is one click away.
 - **Mailstore Home import** of an EML export, with the same deduplication.
 - **Export** of the whole archive or one mailbox as a `.tar.gz` of `.eml` files with a manifest, as a second copy that needs no Postfach to read.
-- **Optional AI inbox triage:** with an OpenAI-compatible LLM endpoint configured, Postfach proposes for each mail of a live inbox copies to your paperless and Kontor folders and keep, move to `archive/<year>` or move to Trash; you review the whole batch and confirm it before anything changes. Delete always means Trash, never a permanent delete, and nothing happens without `MOVE` or `UIDPLUS` on the server. Run it before a backup so trashed mail never reaches the archive.
+- **Inbox triage with rules and optional AI:** Postfach proposes for each mail of a live inbox copies to your paperless and Kontor folders and keep, move to `archive/<year>` or move to Trash, from your per-mailbox rules (sender and subject) and, for the rest, from an OpenAI-compatible LLM endpoint if you configure one; you review the whole batch and confirm it before anything changes. Delete always means Trash, never a permanent delete, and nothing happens without `MOVE` or `UIDPLUS` on the server. Run it before a backup so trashed mail never reaches the archive.
 - **Backups on demand** ("Back up now", "Back up all") or on a schedule, with a run history.
 - English and German UI. Logs contain IDs, counts and error codes, never mail content or credentials.
 

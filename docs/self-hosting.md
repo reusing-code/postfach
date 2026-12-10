@@ -46,7 +46,7 @@ All settings are environment variables, validated at startup. An invalid value s
 | `TRUST_PROXY` | `false` | Take the client IP from `X-Real-IP` / `X-Forwarded-For` (for the rate limit). Enable only behind a reverse proxy that sets these headers |
 | `MAX_MESSAGE_SIZE` | `104857600` (100 MiB) | Largest message a backup or import stores, in bytes, 1048576 (1 MiB) to 1073741824 (1 GiB); larger ones are skipped and listed. The skip is remembered: after you raise the limit, the next backup fetches those messages once, and a message still over the limit is not looked at again. Skips recorded by Postfach 0.3.0 or earlier are not remembered, see [Backups](#backups) |
 | `BACKUP_INTERVAL` | `0` (off) | Run "back up all" for every user at this interval (Go duration: `0`, or at least `5m`, e.g. `24h`); mailboxes whose backup is still running are skipped |
-| `LLM_BASE_URL` | unset (feature off) | Base URL of an OpenAI-compatible endpoint (absolute http(s) URL, e.g. `https://api.openai.com/v1`); Postfach calls `POST {LLM_BASE_URL}/chat/completions` with a strict JSON schema. Unset turns inbox triage off: the UI hides it and its API answers `503 llm_disabled` |
+| `LLM_BASE_URL` | unset (rules only) | Base URL of an OpenAI-compatible endpoint (absolute http(s) URL, e.g. `https://api.openai.com/v1`); Postfach calls `POST {LLM_BASE_URL}/chat/completions` with a strict JSON schema. Unset, inbox triage works with the mailbox's triage rules only and sends nothing anywhere |
 | `LLM_MODEL` | unset | Model name; required with `LLM_BASE_URL` |
 | `LLM_API_KEY` | unset | Bearer key for the endpoint; optional (a local server may not need one) |
 | `LLM_TIMEOUT` | `60s` | Timeout of one LLM call (Go duration, > 0) |
@@ -55,7 +55,7 @@ All settings are environment variables, validated at startup. An invalid value s
 
 ### LLM endpoint and the data sent to it
 
-The LLM settings are for the opt-in inbox triage feature and are off by default; with `LLM_BASE_URL` unset nothing is ever sent anywhere. `LLM_MODEL` or `LLM_API_KEY` without `LLM_BASE_URL`, a `LLM_BASE_URL` without `LLM_MODEL`, a base URL that is not an absolute http(s) URL and a non-positive `LLM_TIMEOUT` stop the server at startup. The startup log says `llm enabled` or `llm disabled` and never shows the URL, model or key.
+The LLM settings are for inbox triage and are off by default; with `LLM_BASE_URL` unset nothing is ever sent anywhere and triage applies only your rules. `LLM_MODEL` or `LLM_API_KEY` without `LLM_BASE_URL`, a `LLM_BASE_URL` without `LLM_MODEL`, a base URL that is not an absolute http(s) URL and a non-positive `LLM_TIMEOUT` stop the server at startup. The startup log says `llm enabled` or `llm disabled` and never shows the URL, model or key.
 
 When the feature is used, the endpoint receives, for each inbox mail being triaged that none of the mailbox's triage rules matches: the sender's name and address, the subject, the date, the file names and content types of the attachments, and a plain-text excerpt of at most 2000 characters of the body. It does not receive recipients (To, Cc, Bcc), other headers, mail HTML, folder names or attachment content. Use an endpoint you trust with this data. Prompts and answers are never logged, and error messages returned to the web UI never contain text of the endpoint.
 
@@ -130,7 +130,7 @@ A backup copies every new message of the selected folders into the archive:
 
 ## Inbox triage
 
-Inbox triage is optional and off until `LLM_BASE_URL` is set (see [LLM endpoint](#llm-endpoint-and-the-data-sent-to-it)). For a mailbox, **Triage** reads the next 200 mails of the live inbox and shows a proposed action for each: copy to the paperless folder and to your Kontor folders, and then keep, move to `archive/<year>` or move to Trash. You configure the target folders, the archive pattern (default `archive/{year}`, the year of the mail's date in UTC) and an optional Trash folder in the mailbox settings. The LLM only chooses from these options; it never sees a folder name or can name one.
+For a mailbox, **Triage** reads the next 200 mails of the live inbox and shows a proposed action for each, from your triage rules and, for the mails no rule matches, from the LLM when `LLM_BASE_URL` is set (see [LLM endpoint](#llm-endpoint-and-the-data-sent-to-it)); without an LLM those mails are proposed as keep: copy to the paperless folder and to your Kontor folders, and then keep, move to `archive/<year>` or move to Trash. You configure the target folders, the archive pattern (default `archive/{year}`, the year of the mail's date in UTC) and an optional Trash folder in the mailbox settings. The LLM only chooses from these options; it never sees a folder name or can name one.
 
 - **In the web UI:** with the LLM configured, a **Triage** button appears next to **Back up now** for each enabled mailbox. **Analyze inbox** shows the proposal; you tick the mails, adjust copies and actions, press **Review and apply**, read the summary (counts, folders that will be created, a warning when the Trash folder is part of the backup) and confirm. Applied triage is listed on the same page.
 - **Proposing is read-only:** the inbox is opened with `EXAMINE` and read with `BODY.PEEK` (sender, subject, date, attachment names, the start of the text), so nothing about the mailbox changes, not even the read flag. Nothing about the mails is stored by Postfach; the proposal exists only in the answer to your request. The LLM may be slow: a proposal takes up to a few minutes for 200 mails (batches of 40 per LLM call).
@@ -144,6 +144,7 @@ Inbox triage is optional and off until `LLM_BASE_URL` is set (see [LLM endpoint]
 - **Gmail is untested:** triage is plain IMAP; Gmail's labels, `[Gmail]/Trash` and `[Gmail]/All Mail` are not handled specially and the behaviour is unverified.
 - **The archive is never touched:** triage does not read or change Postfach's archive. Mail an earlier backup already stored stays archived.
 - **While it runs,** the mailbox is reserved: a backup cannot start and the mailbox cannot be deleted, and the mailbox shows as queued in the list.
+- **Rules:** per mailbox, a rule maps a sender address or domain (subdomains included), optionally with a text the subject must contain, to copies and an action. A mail a rule matches gets the rule's proposal; its body is not read and it is not sent to the LLM. When several rules match, the most specific wins (address before domain, longer domain before shorter, with subject before without, then the newest). Rules store sender addresses and subject texts in the database; they never appear in logs or metrics and are deleted with the mailbox.
 - If the LLM does not answer, the mails are shown unchanged (keep) with a notice; nothing is applied.
 
 ## Importing a Mailstore Home archive

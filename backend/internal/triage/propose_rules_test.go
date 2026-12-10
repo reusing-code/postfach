@@ -235,3 +235,24 @@ func TestRuleCopiesAlreadyMadeAreNotOfferedAgain(t *testing.T) {
 		t.Errorf("item after the paperless copy = %+v", got)
 	}
 }
+
+func TestProposeWithoutLLMUsesRulesOnly(t *testing.T) {
+	e := rulesEnv(t, nil)
+	e.fake.Disabled = true
+	e.srv.Append("INBOX", rawMail("a@ruled.example", "ruled", "", "canary-body-ruled"), testNow)
+	e.srv.Append("INBOX", rawMail("b@other.example", "other", "", "canary-body-other"), testNow)
+	e.addRule(RuleInput{SenderKind: SenderDomain, Sender: "ruled.example", Disposition: DispTrash})
+	p := e.propose(0)
+	if n := len(e.fake.Requests()); n != 0 {
+		t.Errorf("LLM requests = %d", n)
+	}
+	if got := itemBySubject(t, p, "ruled"); got.Source != SourceRule || got.Disposition != DispTrash {
+		t.Errorf("ruled = %+v", got)
+	}
+	if got := itemBySubject(t, p, "other"); got.Source != SourceNone || got.Disposition != DispKeep || got.Reason != ReasonNoRule || len(got.CopyTo) != 0 || p.LLMError != "" {
+		t.Errorf("other = %+v, llmError %q", got, p.LLMError)
+	}
+	if strings.Contains(e.srv.Wire(), "canary-body") {
+		t.Error("excerpts were read without an LLM")
+	}
+}

@@ -139,20 +139,6 @@ func TestTriageApplyUnsupportedServerStillProposes(t *testing.T) {
 	}
 }
 
-func TestTriageApplyDisabledLLM(t *testing.T) {
-	srv := imapfake.New(t)
-	a := newIMAPApp(t, srv)
-	_, token := a.register(t, "a@example.com")
-	acc := a.createAccount(t, token, accountBody(srv, "Mail", imapfake.DefaultPassword, ""))
-	for _, id := range []string{acc.ID, uuid.NewString()} {
-		expectError(t, a.request(t, http.MethodPost, applyPath(id), token, applyBody(archiveItem)), http.StatusServiceUnavailable, "llm_disabled")
-		expectError(t, a.request(t, http.MethodGet, "/api/v1/accounts/"+id+"/triage/runs", token, ""), http.StatusServiceUnavailable, "llm_disabled")
-	}
-	if len(srv.Calls()) != 0 {
-		t.Errorf("commands: %v", srv.Commands())
-	}
-}
-
 func TestTriageApplyIsExclusiveWithBackups(t *testing.T) {
 	srv := imapfake.New(t)
 	srv.AddFolder("archive", 1)
