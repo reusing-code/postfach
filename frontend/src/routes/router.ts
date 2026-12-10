@@ -43,6 +43,17 @@ export const triageRoute = createRoute({
   },
 })
 
+const TriageRulesPage = lazy(() => import("./triage-rules").then((module) => ({ default: module.TriageRulesPage })))
+
+export const triageRulesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts/$accountId/triage/rules",
+  component: function TriageRulesRoute() {
+    const { accountId } = triageRulesRoute.useParams()
+    return createElement(TriageRulesPage, { accountId })
+  },
+})
+
 const MessagePage = lazy(() => import("./message").then((module) => ({ default: module.MessagePage })))
 
 export const messageRoute = createRoute({
@@ -56,7 +67,7 @@ export const messageRoute = createRoute({
   },
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, loginRoute, accountsRoute, accountRunsRoute, triageRoute, messageRoute, settingsRoute])
+const routeTree = rootRoute.addChildren([indexRoute, loginRoute, accountsRoute, accountRunsRoute, triageRoute, triageRulesRoute, messageRoute, settingsRoute])
 
 export const router = createRouter({ routeTree })
 

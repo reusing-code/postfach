@@ -211,6 +211,9 @@ describe("AccountsPage", () => {
       const links = await screen.findAllByRole("link", { name: "Triage the inbox of Private" })
       expect(links).toHaveLength(2)
       expect(links[0]).toHaveAttribute("href", "/accounts/acc-1/triage")
+      const rules = screen.getAllByRole("link", { name: "Triage rules of Private" })
+      expect(rules).toHaveLength(2)
+      expect(rules[0]).toHaveAttribute("href", "/accounts/acc-1/triage/rules")
     })
 
     it("is hidden for import and disabled mailboxes", async () => {
@@ -221,6 +224,9 @@ describe("AccountsPage", () => {
       renderWithRouter(<AccountsPage />)
       expect((await screen.findAllByText("Mailstore")).length).toBeGreaterThan(0)
       await waitFor(() => expect(screen.queryAllByRole("link", { name: /Triage the inbox/ })).toHaveLength(0))
+      // A disabled mailbox keeps its rules editable.
+      expect(screen.queryAllByRole("link", { name: "Triage rules of Mailstore" })).toHaveLength(0)
+      expect(screen.getAllByRole("link", { name: "Triage rules of Off" })).toHaveLength(2)
     })
   })
 })

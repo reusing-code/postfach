@@ -1,4 +1,5 @@
 import { z } from "zod/v4"
+import type { TriageSettings } from "@/types/account"
 
 export type Disposition = "keep" | "archive" | "trash"
 
@@ -184,4 +185,20 @@ export function ruleInput(v: RuleFormData): TriageRuleInput {
 // it.
 export function ruleFromRow(row: TriageRow): RuleFormData {
   return { senderKind: "address", sender: row.item.from.address, subject: "", copyTo: row.copyTo, disposition: row.disposition }
+}
+
+export function ruleFormOf(rule: TriageRule): RuleFormData {
+  return { senderKind: rule.senderKind, sender: rule.sender, subject: rule.subject, copyTo: rule.copyTo, disposition: rule.disposition }
+}
+
+// The copy targets of a mailbox's triage settings, like the server lists
+// them: paperless first, then the Kontor targets that have a folder.
+export function targetsOf(settings?: TriageSettings): TriageTarget[] {
+  if (!settings) return []
+  const out: TriageTarget[] = []
+  if (settings.paperlessFolder) out.push({ key: "paperless", label: "Paperless", folder: settings.paperlessFolder })
+  for (const k of settings.kontorFolders) {
+    if (k.id && k.folder) out.push({ key: k.id, label: k.label, folder: k.folder })
+  }
+  return out
 }

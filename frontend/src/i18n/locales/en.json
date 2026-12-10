@@ -433,7 +433,35 @@
         "subjectTooLong": "At most 200 characters.",
         "addressInvalid": "Enter a mail address such as name@example.com.",
         "domainInvalid": "Enter a domain such as example.com."
-      }
+      },
+      "link": "Rules",
+      "openNamed": "Triage rules of {{name}}",
+      "titleOf": "Triage rules: {{name}}",
+      "intro": "Rules propose an action for matching mails without asking the AI. The most specific rule wins: an address before a domain, a longer domain before a shorter one, a rule with a subject before one without. Proposals from rules are reviewed and confirmed like any other.",
+      "add": "New rule",
+      "empty": "No rules yet. Use \"Make this a rule\" on a mail in the triage, or add one here.",
+      "columns": {
+        "match": "Match",
+        "used": "Used",
+        "enabled": "Enabled"
+      },
+      "kindShort": {
+        "address": "address",
+        "domain": "domain"
+      },
+      "subjectContains": "Subject contains \"{{subject}}\"",
+      "anySubject": "Any subject",
+      "copiesTo": "Copy to {{labels}}",
+      "removedTargets_one": "{{count}} copy target no longer exists",
+      "removedTargets_other": "{{count}} copy targets no longer exist",
+      "hits_one": "Matched {{count}} mail",
+      "hits_other": "Matched {{count}} mails",
+      "lastUsed": "last {{date}}",
+      "neverUsed": "not used yet",
+      "enabledFor": "Rule enabled: {{match}}",
+      "editFor": "Edit the rule for {{match}}",
+      "deleteFor": "Delete the rule for {{match}}",
+      "deleteConfirm": "Delete the rule for {{sender}}? It no longer proposes anything from the next analysis on."
     }
   }
 }

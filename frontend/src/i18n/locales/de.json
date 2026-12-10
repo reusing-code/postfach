@@ -433,7 +433,35 @@
         "subjectTooLong": "Höchstens 200 Zeichen.",
         "addressInvalid": "Gib eine Mail-Adresse wie name@example.com ein.",
         "domainInvalid": "Gib eine Domain wie example.com ein."
-      }
+      },
+      "link": "Regeln",
+      "openNamed": "Triage-Regeln von {{name}}",
+      "titleOf": "Triage-Regeln: {{name}}",
+      "intro": "Regeln schlagen für passende Mails eine Aktion vor, ohne die KI zu fragen. Die genaueste Regel gewinnt: eine Adresse vor einer Domain, eine längere Domain vor einer kürzeren, eine Regel mit Betreff vor einer ohne. Vorschläge aus Regeln prüfst und bestätigst du wie alle anderen.",
+      "add": "Neue Regel",
+      "empty": "Noch keine Regeln. Nutze „Daraus eine Regel machen“ bei einer Mail in der Triage oder lege hier eine an.",
+      "columns": {
+        "match": "Treffer",
+        "used": "Verwendet",
+        "enabled": "Aktiv"
+      },
+      "kindShort": {
+        "address": "Adresse",
+        "domain": "Domain"
+      },
+      "subjectContains": "Betreff enthält „{{subject}}“",
+      "anySubject": "Jeder Betreff",
+      "copiesTo": "Kopieren nach {{labels}}",
+      "removedTargets_one": "{{count}} Kopierziel gibt es nicht mehr",
+      "removedTargets_other": "{{count}} Kopierziele gibt es nicht mehr",
+      "hits_one": "{{count}} Mail getroffen",
+      "hits_other": "{{count}} Mails getroffen",
+      "lastUsed": "zuletzt {{date}}",
+      "neverUsed": "noch nicht verwendet",
+      "enabledFor": "Regel aktiv: {{match}}",
+      "editFor": "Regel für {{match}} bearbeiten",
+      "deleteFor": "Regel für {{match}} löschen",
+      "deleteConfirm": "Regel für {{sender}} löschen? Sie schlägt ab der nächsten Analyse nichts mehr vor."
     }
   }
 }

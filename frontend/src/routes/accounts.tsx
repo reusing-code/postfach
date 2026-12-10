@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
-import { DatabaseBackup, Download, History, Inbox, Pencil, Plus, Trash2 } from "lucide-react"
+import { DatabaseBackup, Download, History, Inbox, ListFilter, Pencil, Plus, Trash2 } from "lucide-react"
 import { AccountDialog } from "@/components/account-dialog"
 import { DeleteConfirmDialog } from "@/components/delete-confirm-dialog"
 import { RunCounters } from "@/components/run-counters"
@@ -128,6 +128,7 @@ export function AccountsPage() {
                       <div className="flex items-center gap-1">
                         <BackupButton account={account} />
                         <TriageLink account={account} />
+                        <TriageRulesLink account={account} />
                         <RowActions account={account} onEdit={openEdit} onDelete={setDeleting} />
                       </div>
                     </div>
@@ -161,6 +162,7 @@ export function AccountsPage() {
                       <div className="flex justify-end gap-1">
                         <BackupButton account={account} />
                         <TriageLink account={account} />
+                        <TriageRulesLink account={account} />
                         <RowActions account={account} onEdit={openEdit} onDelete={setDeleting} />
                       </div>
                     </TableCell>
@@ -247,6 +249,21 @@ function TriageLink({ account }: { account: Account }) {
       <Link to="/accounts/$accountId/triage" params={{ accountId: account.id }} aria-label={t("triage.openNamed", { name: account.name })}>
         <Inbox className="h-4 w-4" />
         <span className="hidden sm:inline">{t("triage.open")}</span>
+      </Link>
+    </Button>
+  )
+}
+
+// TriageRulesLink opens the triage rules; shown like TriageLink, also for a
+// disabled mailbox, whose rules stay editable.
+function TriageRulesLink({ account }: { account: Account }) {
+  const { t } = useTranslation()
+  const capabilities = useCapabilities()
+  if (!capabilities.llm || account.kind !== "imap" || !account.triage) return null
+  return (
+    <Button variant="ghost" size="icon" asChild>
+      <Link to="/accounts/$accountId/triage/rules" params={{ accountId: account.id }} aria-label={t("triage.rules.openNamed", { name: account.name })}>
+        <ListFilter className="h-4 w-4" />
       </Link>
     </Button>
   )

@@ -55,6 +55,7 @@ describe("TriagePage", () => {
     const api = mockApi(routes())
     renderWithRouter(<TriagePage accountId="acc-1" />)
     expect(await screen.findByRole("heading", { name: "Inbox triage: Private" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Rules" })).toHaveAttribute("href", "/accounts/acc-1/triage/rules")
     expect(api.callsTo("POST", "/accounts/acc-1/triage")).toHaveLength(0)
     expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(0)
   })

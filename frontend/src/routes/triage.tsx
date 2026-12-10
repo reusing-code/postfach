@@ -101,7 +101,16 @@ export function TriagePage({ accountId }: { accountId: string }) {
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="break-words text-2xl font-bold">{t("triage.titleOf", { name })}</h1>
-          <a href="#history" className="text-sm text-primary underline-offset-4 hover:underline">{t("triage.showHistory")}</a>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            <Link
+              to="/accounts/$accountId/triage/rules"
+              params={{ accountId }}
+              className="text-sm text-primary underline-offset-4 hover:underline"
+            >
+              {t("triage.rules.link")}
+            </Link>
+            <a href="#history" className="text-sm text-primary underline-offset-4 hover:underline">{t("triage.showHistory")}</a>
+          </div>
         </div>
         <p className="text-sm text-muted-foreground">{t("triage.intro")}</p>
       </div>
