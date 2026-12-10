@@ -98,7 +98,10 @@
     "apply_unsupported": "Der Server unterstützt weder MOVE noch UIDPLUS, daher lassen sich Mails nicht sicher ändern.",
     "llm_failed": "Der KI-Dienst hat nicht geantwortet.",
     "llm_timeout": "Der KI-Dienst hat zu lange gebraucht.",
-    "connection_lost": "Die Verbindung zum Server wurde unterbrochen."
+    "connection_lost": "Die Verbindung zum Server wurde unterbrochen.",
+    "rule_exists": "Eine Regel mit diesem Absender und Betreff gibt es schon.",
+    "rule_limit": "Dieses Postfach hat bereits die Höchstzahl von 500 Regeln.",
+    "unknown_target": "Ein Kopierziel der Regel ist für dieses Postfach nicht eingerichtet."
   },
   "accounts": {
     "create": "Postfach hinzufügen",
@@ -347,7 +350,10 @@
       "other": "sonstiges",
       "llm_failed": "KI hat nicht geantwortet",
       "llm_unusable": "KI-Antwort unbrauchbar",
-      "archive_unavailable": "Archiv-Ordner nicht verfügbar"
+      "archive_unavailable": "Archiv-Ordner nicht verfügbar",
+      "rule": "deine Regel",
+      "trash_unavailable": "Regel sagt Papierkorb, aber kein Papierkorb bekannt",
+      "no_rule": "keine Regel passt"
     },
     "preview": {
       "title": "Postfach ändern?",
@@ -396,6 +402,38 @@
       "expunge_failed": "kopiert, aber das Original ließ sich nicht entfernen",
       "connection_lost": "die Verbindung wurde unterbrochen",
       "shutting_down": "der Server wurde gerade angehalten"
+    },
+    "makeRule": "Daraus eine Regel machen",
+    "makeRuleFor": "Regel für {{sender}} erstellen: {{subject}}",
+    "source": {
+      "rule": "Regel",
+      "llm": "KI"
+    },
+    "rules": {
+      "create": "Neue Triage-Regel",
+      "edit": "Triage-Regel bearbeiten",
+      "dialogHint": "Passende Mails bekommen ab der nächsten Analyse diesen Vorschlag und werden nicht an die KI geschickt. Du prüfst und bestätigst weiterhin jede Änderung.",
+      "fields": {
+        "senderKind": "Treffer",
+        "sender": "Absender",
+        "subject": "Betreff enthält (optional)"
+      },
+      "kind": {
+        "address": "Genaue Adresse",
+        "domain": "Domain (mit Subdomains)"
+      },
+      "subjectHint": "Leer lassen für jeden Betreff. Groß- und Kleinschreibung spielen keine Rolle.",
+      "actionHint": "Eine Regel, die Mails ohne Kopien behält, hält sie von der KI fern.",
+      "noTargets": "Für dieses Postfach sind keine Kopierziele eingerichtet.",
+      "copyToTarget": "Nach {{label}} kopieren",
+      "created": "Regel gespeichert. Sie gilt ab der nächsten Analyse.",
+      "validation": {
+        "senderRequired": "Gib einen Absender ein.",
+        "senderTooLong": "Der Absender ist zu lang.",
+        "subjectTooLong": "Höchstens 200 Zeichen.",
+        "addressInvalid": "Gib eine Mail-Adresse wie name@example.com ein.",
+        "domainInvalid": "Gib eine Domain wie example.com ein."
+      }
     }
   }
 }

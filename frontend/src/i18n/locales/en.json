@@ -98,7 +98,10 @@
     "apply_unsupported": "The server supports neither MOVE nor UIDPLUS, so mail cannot be changed safely.",
     "llm_failed": "The AI service did not answer.",
     "llm_timeout": "The AI service took too long.",
-    "connection_lost": "The connection to the server was lost."
+    "connection_lost": "The connection to the server was lost.",
+    "rule_exists": "A rule with this sender and subject exists already.",
+    "rule_limit": "This mailbox has the maximum of 500 rules.",
+    "unknown_target": "A copy target of the rule is not configured for this mailbox."
   },
   "accounts": {
     "create": "Add mailbox",
@@ -347,7 +350,10 @@
       "other": "other",
       "llm_failed": "AI did not answer",
       "llm_unusable": "AI answer unusable",
-      "archive_unavailable": "archive folder unavailable"
+      "archive_unavailable": "archive folder unavailable",
+      "rule": "your rule",
+      "trash_unavailable": "rule says Trash, but no Trash folder is known",
+      "no_rule": "no rule matched"
     },
     "preview": {
       "title": "Change your mailbox?",
@@ -396,6 +402,38 @@
       "expunge_failed": "copied, but the original could not be removed",
       "connection_lost": "the connection was lost",
       "shutting_down": "the server was stopping"
+    },
+    "makeRule": "Make this a rule",
+    "makeRuleFor": "Make a rule for {{sender}}: {{subject}}",
+    "source": {
+      "rule": "Rule",
+      "llm": "AI"
+    },
+    "rules": {
+      "create": "New triage rule",
+      "edit": "Edit triage rule",
+      "dialogHint": "Mails that match get this proposal from the next analysis on and are not sent to the AI. You still review and confirm every change.",
+      "fields": {
+        "senderKind": "Match",
+        "sender": "Sender",
+        "subject": "Subject contains (optional)"
+      },
+      "kind": {
+        "address": "Exact address",
+        "domain": "Domain (including subdomains)"
+      },
+      "subjectHint": "Leave empty for any subject. Upper and lower case do not matter.",
+      "actionHint": "A rule that keeps mail without copies keeps it away from the AI.",
+      "noTargets": "No copy targets are configured for this mailbox.",
+      "copyToTarget": "Copy to {{label}}",
+      "created": "Rule saved. It applies from the next analysis on.",
+      "validation": {
+        "senderRequired": "Enter a sender.",
+        "senderTooLong": "The sender is too long.",
+        "subjectTooLong": "At most 200 characters.",
+        "addressInvalid": "Enter a mail address such as name@example.com.",
+        "domainInvalid": "Enter a domain such as example.com."
+      }
     }
   }
 }

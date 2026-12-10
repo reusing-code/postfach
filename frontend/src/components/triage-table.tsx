@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next"
-import { Paperclip } from "lucide-react"
+import { ListPlus, Paperclip } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -14,6 +16,8 @@ interface TriageTableProps {
   targets: TriageTarget[]
   trashFolder: string | null
   onChange: (uid: number, patch: Partial<TriageRow>) => void
+  // Opens the rule dialog prefilled from the mail and the current choice.
+  onMakeRule?: (row: TriageRow) => void
   disabled?: boolean
 }
 
@@ -104,9 +108,33 @@ function DispositionSelect({ row, trashFolder, onChange, disabled }: Controls) {
   )
 }
 
-function ReasonView({ reason }: { reason: string }) {
+// The source and the reason of the proposal: a rule or the AI made it.
+function ReasonView({ row }: { row: TriageRow }) {
   const { t } = useTranslation()
-  return <span className="text-xs text-muted-foreground">{t(`triage.reason.${reason}`, { defaultValue: reason })}</span>
+  const { source, reason } = row.item
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      {source !== "none" && <Badge variant={source === "rule" ? "default" : "secondary"}>{t(`triage.source.${source}`)}</Badge>}
+      <span className="text-xs text-muted-foreground">{t(`triage.reason.${reason}`, { defaultValue: reason })}</span>
+    </span>
+  )
+}
+
+function MakeRuleButton({ row, onMakeRule, disabled }: Controls) {
+  const { t } = useTranslation()
+  if (!onMakeRule || !row.item.from.address) return null
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      disabled={disabled}
+      onClick={() => onMakeRule(row)}
+      aria-label={t("triage.makeRuleFor", { sender: row.item.from.address, subject: row.item.subject })}
+      title={t("triage.makeRule")}
+    >
+      <ListPlus className="h-4 w-4" />
+    </Button>
+  )
 }
 
 // Cards below md, a table from md.
@@ -127,8 +155,9 @@ export function TriageTable({ rows, ...controls }: TriageTableProps) {
                       <span className="text-xs text-muted-foreground">{formatShortDate(row.item.date)}</span>
                     </div>
                     <SubjectView row={row} />
-                    <ReasonView reason={row.item.reason} />
+                    <ReasonView row={row} />
                   </div>
+                  <MakeRuleButton row={row} {...controls} />
                 </div>
                 <TargetsView row={row} {...controls} />
                 <DispositionSelect row={row} {...controls} />
@@ -147,6 +176,7 @@ export function TriageTable({ rows, ...controls }: TriageTableProps) {
               <TableHead>{t("triage.columns.subject")}</TableHead>
               <TableHead>{t("triage.columns.copyTo")}</TableHead>
               <TableHead className="w-48">{t("triage.columns.action")}</TableHead>
+              {controls.onMakeRule && <TableHead className="w-10" />}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -159,10 +189,11 @@ export function TriageTable({ rows, ...controls }: TriageTableProps) {
                 </TableCell>
                 <TableCell className="max-w-md whitespace-normal">
                   <SubjectView row={row} />
-                  <ReasonView reason={row.item.reason} />
+                  <ReasonView row={row} />
                 </TableCell>
                 <TableCell className="whitespace-normal"><TargetsView row={row} {...controls} /></TableCell>
                 <TableCell><DispositionSelect row={row} {...controls} /></TableCell>
+                {controls.onMakeRule && <TableCell><MakeRuleButton row={row} {...controls} /></TableCell>}
               </TableRow>
             ))}
           </TableBody>

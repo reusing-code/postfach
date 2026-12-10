@@ -1,4 +1,10 @@
+import { z } from "zod/v4"
+
 export type Disposition = "keep" | "archive" | "trash"
+
+// Where a proposal came from: a rule, the AI, or neither (no rule matched
+// and the server has no AI).
+export type ProposalSource = "rule" | "llm" | "none"
 
 export interface TriageTarget {
   key: string
@@ -23,6 +29,9 @@ export interface TriageItem {
   // Where the mail would go when archived; empty when that cannot be resolved.
   archiveFolder: string
   reason: string
+  source: ProposalSource
+  // The rule that made the proposal (source "rule").
+  ruleId?: string
 }
 
 export interface Proposal {
@@ -97,4 +106,82 @@ export function hasChange(row: TriageRow): boolean {
 export function toRow(item: TriageItem): TriageRow {
   const row: TriageRow = { item, checked: false, copyTo: item.copyTo, disposition: item.disposition }
   return { ...row, checked: hasChange(row) }
+}
+
+export type SenderKind = "address" | "domain"
+
+export interface TriageRule {
+  id: string
+  senderKind: SenderKind
+  sender: string
+  subject: string
+  copyTo: string[]
+  disposition: Disposition
+  enabled: boolean
+  hits: number
+  lastUsedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+// Body of create and update; enabled omitted keeps the current state.
+export interface TriageRuleInput {
+  senderKind: SenderKind
+  sender: string
+  subject: string
+  copyTo: string[]
+  disposition: Disposition
+  enabled?: boolean
+}
+
+export const MAX_RULE_SUBJECT = 200
+
+// The domain of an address (or the input when it has none), without a
+// leading "@".
+export function domainOf(sender: string): string {
+  const at = sender.lastIndexOf("@")
+  return (at >= 0 ? sender.slice(at + 1) : sender).trim()
+}
+
+export const ruleFormSchema = z
+  .object({
+    senderKind: z.enum(["address", "domain"]),
+    sender: z.string().trim().min(1, "triage.rules.validation.senderRequired").max(254, "triage.rules.validation.senderTooLong"),
+    subject: z.string().trim().max(MAX_RULE_SUBJECT, "triage.rules.validation.subjectTooLong"),
+    copyTo: z.array(z.string()),
+    disposition: z.enum(["keep", "archive", "trash"]),
+  })
+  .superRefine((v, ctx) => {
+    const sender = v.sender.trim()
+    if (v.senderKind === "address") {
+      const parts = sender.split("@")
+      if (parts.length !== 2 || !parts[0] || !parts[1] || /\s/.test(sender)) {
+        ctx.addIssue({ code: "custom", path: ["sender"], message: "triage.rules.validation.addressInvalid" })
+      }
+      return
+    }
+    const domain = sender.replace(/^@/, "")
+    const labels = domain.split(".")
+    if (domain.includes("@") || /\s/.test(domain) || labels.length < 2 || labels.some((l) => l === "")) {
+      ctx.addIssue({ code: "custom", path: ["sender"], message: "triage.rules.validation.domainInvalid" })
+    }
+  })
+
+export type RuleFormData = z.infer<typeof ruleFormSchema>
+
+export function ruleInput(v: RuleFormData): TriageRuleInput {
+  const sender = v.sender.trim().toLowerCase()
+  return {
+    senderKind: v.senderKind,
+    sender: v.senderKind === "domain" ? sender.replace(/^@/, "") : sender,
+    subject: v.subject.trim(),
+    copyTo: v.copyTo,
+    disposition: v.disposition,
+  }
+}
+
+// A rule prefilled from a mail of the proposal and what the user chose for
+// it.
+export function ruleFromRow(row: TriageRow): RuleFormData {
+  return { senderKind: "address", sender: row.item.from.address, subject: "", copyTo: row.copyTo, disposition: row.disposition }
 }

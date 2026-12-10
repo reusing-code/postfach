@@ -2,17 +2,19 @@ import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { AlertTriangle, ArrowLeft, Info, Loader2, Wand2 } from "lucide-react"
+import { toast } from "sonner"
 import { TriagePreviewDialog } from "@/components/triage-preview-dialog"
+import { TriageRuleDialog } from "@/components/triage-rule-dialog"
 import { CountsText, TriageRuns } from "@/components/triage-runs"
 import { TriageTable } from "@/components/triage-table"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useAccount } from "@/hooks/use-accounts"
 import { usePageTitle } from "@/hooks/use-page-title"
-import { useApply, usePropose } from "@/hooks/use-triage"
+import { useApply, useCreateTriageRule, usePropose } from "@/hooks/use-triage"
 import { errorMessage } from "@/lib/error-codes"
-import { hasChange, toRow } from "@/types/triage"
-import type { ApplyResult, Proposal, TriageDestination, TriageRow } from "@/types/triage"
+import { hasChange, ruleFromRow, toRow } from "@/types/triage"
+import type { ApplyResult, Proposal, RuleFormData, TriageDestination, TriageRow, TriageRuleInput } from "@/types/triage"
 
 // The server proposes at most this many mails per analysis.
 const BATCH = 200
@@ -42,6 +44,13 @@ export function TriagePage({ accountId }: { accountId: string }) {
   const [rows, setRows] = useState<TriageRow[]>([])
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const createRule = useCreateTriageRule(accountId)
+  const [ruleDraft, setRuleDraft] = useState<RuleFormData | null>(null)
+
+  async function saveRule(input: TriageRuleInput) {
+    await createRule.mutateAsync(input)
+    toast.success(t("triage.rules.created"))
+  }
 
   // Analyze reads the inbox (read-only) and asks the AI; more continues
   // behind the last mail of the previous answer.
@@ -156,7 +165,14 @@ export function TriagePage({ accountId }: { accountId: string }) {
               </Button>
             </div>
           </div>
-          <TriageTable rows={rows} targets={view.targets} trashFolder={view.trashFolder} onChange={change} disabled={busy} />
+          <TriageTable
+            rows={rows}
+            targets={view.targets}
+            trashFolder={view.trashFolder}
+            onChange={change}
+            onMakeRule={(row) => setRuleDraft(ruleFromRow(row))}
+            disabled={busy}
+          />
         </div>
       )}
 
@@ -179,6 +195,16 @@ export function TriagePage({ accountId }: { accountId: string }) {
           trashInBackup={view.trashInBackup}
           destinations={view.destinations}
           onConfirm={confirm}
+        />
+      )}
+
+      {view && (
+        <TriageRuleDialog
+          open={ruleDraft !== null}
+          onOpenChange={(open) => { if (!open) setRuleDraft(null) }}
+          targets={view.targets}
+          initial={ruleDraft}
+          onSubmit={saveRule}
         />
       )}
 

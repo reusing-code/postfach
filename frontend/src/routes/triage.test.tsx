@@ -11,7 +11,7 @@ const account: Account = {
   username: "max@example.com", hasPassword: true, folders: [], createdAt: "", updatedAt: "", lastRun: null,
 }
 
-const base = { hasAttachments: false, attachments: [], date: "2025-06-02T10:00:00Z", archiveFolder: "archive/2025" }
+const base = { hasAttachments: false, attachments: [], date: "2025-06-02T10:00:00Z", archiveFolder: "archive/2025", source: "llm" as const }
 
 const invoice: TriageItem = {
   ...base, uid: 11, from: { name: "Bob", address: "bob@example.com" }, subject: "<b>Invoice</b> 42", hasAttachments: true,
@@ -22,6 +22,10 @@ const ad: TriageItem = {
 }
 const note: TriageItem = {
   ...base, uid: 13, from: { name: "Carol", address: "carol@example.com" }, subject: "Hello", copyTo: [], disposition: "keep", reason: "personal",
+}
+const ruled: TriageItem = {
+  ...base, uid: 14, from: { name: "Shop", address: "orders@shop.example.com" }, subject: "Order shipped", copyTo: ["abc12345"], disposition: "trash",
+  reason: "rule", source: "rule", ruleId: "rule-1",
 }
 
 const proposal: Proposal = {
@@ -87,6 +91,73 @@ describe("TriagePage", () => {
     expect(screen.getByRole("button", { name: "Review and apply" })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Select all" }))
     expect(screen.getByText("3 of 3 mails selected for a change")).toBeInTheDocument()
+  })
+
+  it("shows whether a rule or the AI made a proposal", async () => {
+    mockApi(routes({ "POST /accounts/acc-1/triage": { ...proposal, items: [note, ruled] } }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await user.click(await screen.findByRole("button", { name: "Analyze inbox" }))
+    await screen.findAllByText("Order shipped")
+    expect(screen.getAllByText("Rule").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("your rule").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("AI").length).toBeGreaterThan(0)
+  })
+
+  it("makes a rule from a mail with the current choice", async () => {
+    const created = {
+      id: "rule-2", senderKind: "domain", sender: "example.com", subject: "sale", copyTo: ["abc12345"], disposition: "trash",
+      enabled: true, hits: 0, lastUsedAt: null, createdAt: "", updatedAt: "",
+    }
+    const api = mockApi(routes({ "POST /accounts/acc-1/triage/rules": created }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await analyze(user)
+    await user.click(screen.getAllByLabelText("Copy to Kontor: Big sale")[0])
+    await user.click(screen.getAllByRole("button", { name: "Make a rule for ads@example.com: Big sale" })[0])
+
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByLabelText("Sender")).toHaveValue("ads@example.com")
+    expect(within(dialog).getByLabelText("Copy to Kontor")).toBeChecked()
+    expect(within(dialog).getByLabelText("Copy to Paperless")).not.toBeChecked()
+    expect(within(dialog).getByLabelText("Action")).toHaveValue("trash")
+
+    await user.selectOptions(within(dialog).getByLabelText("Match"), "domain")
+    expect(within(dialog).getByLabelText("Sender")).toHaveValue("example.com")
+    await user.type(within(dialog).getByLabelText("Subject contains (optional)"), " sale ")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(api.callsTo("POST", "/accounts/acc-1/triage/rules")).toHaveLength(1))
+    expect(api.callsTo("POST", "/accounts/acc-1/triage/rules")[0].body).toEqual({
+      senderKind: "domain", sender: "example.com", subject: "sale", copyTo: ["abc12345"], disposition: "trash",
+    })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(api.callsTo("POST", "/accounts/acc-1/triage/apply")).toHaveLength(0)
+  })
+
+  it("keeps the rule dialog open when the rule exists", async () => {
+    mockApi(routes({ "POST /accounts/acc-1/triage/rules": apiError(409, "exists", "rule_exists") }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await analyze(user)
+    await user.click(screen.getAllByRole("button", { name: "Make a rule for carol@example.com: Hello" })[0])
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+    expect(await screen.findByText("A rule with this sender and subject exists already.")).toBeInTheDocument()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("checks the sender of a rule", async () => {
+    const api = mockApi(routes())
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await analyze(user)
+    await user.click(screen.getAllByRole("button", { name: "Make a rule for carol@example.com: Hello" })[0])
+    const dialog = await screen.findByRole("dialog")
+    await user.clear(within(dialog).getByLabelText("Sender"))
+    await user.type(within(dialog).getByLabelText("Sender"), "carol")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+    expect(await within(dialog).findByText("Enter a mail address such as name@example.com.")).toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText("Match"), "domain")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+    expect(await within(dialog).findByText("Enter a domain such as example.com.")).toBeInTheDocument()
+    expect(api.callsTo("POST", "/accounts/acc-1/triage/rules")).toHaveLength(0)
   })
 
   it("does not offer Trash without a Trash folder", async () => {
