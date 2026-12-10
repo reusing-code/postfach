@@ -198,15 +198,8 @@ describe("AccountsPage", () => {
   describe("triage entry", () => {
     const withTriage: Account = { ...imapAccount, triage: { paperlessFolder: "", kontorFolders: [], archivePattern: "archive/{year}", trashFolder: "" } }
 
-    it("is hidden while the LLM capability is off", async () => {
+    it("is shown for an enabled IMAP mailbox in both layouts, also without the LLM", async () => {
       mockApi({ "GET /accounts": { items: [withTriage] }, "GET /capabilities": { llm: false } })
-      renderWithRouter(<AccountsPage />)
-      expect((await screen.findAllByText("Private")).length).toBeGreaterThan(0)
-      expect(screen.queryByRole("link", { name: "Triage the inbox of Private" })).toBeNull()
-    })
-
-    it("is shown for an enabled IMAP mailbox in both layouts when the capability is on", async () => {
-      mockApi({ "GET /accounts": { items: [withTriage] }, "GET /capabilities": { llm: true } })
       renderWithRouter(<AccountsPage />)
       const links = await screen.findAllByRole("link", { name: "Triage the inbox of Private" })
       expect(links).toHaveLength(2)

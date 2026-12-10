@@ -94,7 +94,6 @@
     "no_folders": "Für dieses Postfach ist kein Ordner ausgewählt.",
     "export_running": "Es läuft bereits ein Export. Warte, bis sein Download fertig ist.",
     "ticket_invalid": "Der Download-Link ist abgelaufen. Starte den Download noch einmal.",
-    "llm_disabled": "Die KI-Posteingangs-Triage ist auf diesem Server nicht eingerichtet.",
     "apply_unsupported": "Der Server unterstützt weder MOVE noch UIDPLUS, daher lassen sich Mails nicht sicher ändern.",
     "llm_failed": "Der KI-Dienst hat nicht geantwortet.",
     "llm_timeout": "Der KI-Dienst hat zu lange gebraucht.",
@@ -167,11 +166,11 @@
     },
     "triage": {
       "title": "Posteingangs-Triage",
-      "hint": "Ordner für die KI-gestützte Triage des Posteingangs. Postfach kopiert und verschiebt Mails erst, nachdem du einen Stapel bestätigst; Ordner, die es noch nicht gibt, werden dann angelegt.",
+      "hint": "Ordner für die Triage des Posteingangs durch deine Regeln und, wenn der Server eine hat, die KI. Postfach kopiert und verschiebt Mails erst, nachdem du einen Stapel bestätigst; Ordner, die es noch nicht gibt, werden dann angelegt.",
       "paperless": "Paperless-Ordner",
       "paperlessHint": "Der Ordner, den paperless-ngx überwacht. Hierhin kopierte Mails holt paperless ab.",
       "kontor": "Kontor-Ordner",
-      "kontorHint": "Jedes Ziel hat eine Bezeichnung, die die KI wählen darf, und einen Ordner. Die KI sieht nur die Bezeichnungen, nie die Ordnernamen.",
+      "kontorHint": "Jedes Ziel hat eine Bezeichnung und einen Ordner. Regeln und die KI wählen Ziele nach Bezeichnung; die KI sieht nur die Bezeichnungen, nie die Ordnernamen.",
       "targetLabel": "Bezeichnung von Kontor-Ordner {{n}}",
       "targetFolder": "Ordner von Kontor-Ordner {{n}}",
       "removeTarget": "Kontor-Ordner {{n}} entfernen",
@@ -412,7 +411,7 @@
     "rules": {
       "create": "Neue Triage-Regel",
       "edit": "Triage-Regel bearbeiten",
-      "dialogHint": "Passende Mails bekommen ab der nächsten Analyse diesen Vorschlag und werden nicht an die KI geschickt. Du prüfst und bestätigst weiterhin jede Änderung.",
+      "dialogHint": "Passende Mails bekommen ab der nächsten Analyse diesen Vorschlag, ohne dass die KI gefragt wird. Du prüfst und bestätigst weiterhin jede Änderung.",
       "fields": {
         "senderKind": "Treffer",
         "sender": "Absender",
@@ -462,6 +461,8 @@
       "editFor": "Regel für {{match}} bearbeiten",
       "deleteFor": "Regel für {{match}} löschen",
       "deleteConfirm": "Regel für {{sender}} löschen? Sie schlägt ab der nächsten Analyse nichts mehr vor."
-    }
+    },
+    "introRules": "Die Triage arbeitet am echten Posteingang des Postfachs, unabhängig vom Postfach-Archiv, und berührt das Archiv nie. Deine Regeln schlagen für jede passende Mail Kopien in deine Paperless- und Kontor-Ordner vor und, sie zu behalten, abzulegen oder zu löschen; die übrigen Mails bleiben im Posteingang. Löschen heißt immer: in den Papierkorb verschieben. Nichts ändert sich, bevor du einen Stapel bestätigst. Führe sie vor einem Backup aus, damit Gelöschtes nie ins Archiv gelangt.",
+    "analyzingRules": "Posteingang wird gelesen und deine Regeln angewendet."
   }
 }

@@ -285,12 +285,25 @@ describe("TriagePage", () => {
     const first = renderWithRouter(<TriagePage accountId="acc-1" />)
     await first.user.click(await screen.findByRole("button", { name: "Analyze inbox" }))
     expect(await screen.findByText("A backup of this mailbox is running.")).toBeInTheDocument()
-    first.unmount()
+  })
 
-    mockApi(routes({ "POST /accounts/acc-1/triage": apiError(503, "off", "llm_disabled") }))
-    const second = renderWithRouter(<TriagePage accountId="acc-1" />)
-    await second.user.click(await screen.findByRole("button", { name: "Analyze inbox" }))
-    expect(await screen.findByText("AI inbox triage is not configured on this server.")).toBeInTheDocument()
+  it("explains rules-only triage without the AI", async () => {
+    mockApi(routes({
+      "GET /capabilities": { llm: false },
+      "POST /accounts/acc-1/triage": { ...proposal, items: [ruled, { ...note, source: "none", reason: "no_rule" }] },
+    }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    expect(await screen.findByText(/Your rules propose copies/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Analyze inbox" }))
+    await screen.findAllByText("Order shipped")
+    expect(screen.getAllByText("no rule matched").length).toBeGreaterThan(0)
+    expect(screen.queryByText("AI")).toBeNull()
+  })
+
+  it("explains AI triage with the capability on", async () => {
+    mockApi(routes({ "GET /capabilities": { llm: true } }))
+    renderWithRouter(<TriagePage accountId="acc-1" />)
+    expect(await screen.findByText(/The AI proposes copies/)).toBeInTheDocument()
   })
 
   it("shows apply errors inline and keeps the selection", async () => {

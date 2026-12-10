@@ -13,7 +13,6 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAccounts, useCreateAccount, useDeleteAccount, useUpdateAccount } from "@/hooks/use-accounts"
-import { useCapabilities } from "@/hooks/use-capabilities"
 import { useExport } from "@/hooks/use-export"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { isBusy, useRunFinishedToast, useStartBackup, useStartBackupAll } from "@/hooks/use-runs"
@@ -238,12 +237,11 @@ function BackupButton({ account }: { account: Account }) {
   )
 }
 
-// TriageLink opens the inbox triage; it exists only while the server has an
-// LLM and for enabled IMAP mailboxes with triage settings.
+// TriageLink opens the inbox triage of an enabled IMAP mailbox with triage
+// settings; triage works with rules alone, so it does not need the AI.
 function TriageLink({ account }: { account: Account }) {
   const { t } = useTranslation()
-  const capabilities = useCapabilities()
-  if (!capabilities.llm || account.kind !== "imap" || !account.enabled || !account.triage) return null
+  if (account.kind !== "imap" || !account.enabled || !account.triage) return null
   return (
     <Button variant="outline" size="sm" asChild>
       <Link to="/accounts/$accountId/triage" params={{ accountId: account.id }} aria-label={t("triage.openNamed", { name: account.name })}>
@@ -258,8 +256,7 @@ function TriageLink({ account }: { account: Account }) {
 // disabled mailbox, whose rules stay editable.
 function TriageRulesLink({ account }: { account: Account }) {
   const { t } = useTranslation()
-  const capabilities = useCapabilities()
-  if (!capabilities.llm || account.kind !== "imap" || !account.triage) return null
+  if (account.kind !== "imap" || !account.triage) return null
   return (
     <Button variant="ghost" size="icon" asChild>
       <Link to="/accounts/$accountId/triage/rules" params={{ accountId: account.id }} aria-label={t("triage.rules.openNamed", { name: account.name })}>

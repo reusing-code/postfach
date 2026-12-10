@@ -10,6 +10,7 @@ import { TriageTable } from "@/components/triage-table"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useAccount } from "@/hooks/use-accounts"
+import { useCapabilities } from "@/hooks/use-capabilities"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { useApply, useCreateTriageRule, usePropose } from "@/hooks/use-triage"
 import { errorMessage } from "@/lib/error-codes"
@@ -38,6 +39,8 @@ export function TriagePage({ accountId }: { accountId: string }) {
   const account = useAccount(accountId)
   const name = account.data?.name ?? ""
   usePageTitle(t("triage.titleOf", { name }), t("app.title"))
+  // Without the AI, triage applies the rules only.
+  const { llm } = useCapabilities()
   const propose = usePropose(accountId)
   const apply = useApply(accountId)
   const [view, setView] = useState<View | null>(null)
@@ -112,7 +115,7 @@ export function TriagePage({ accountId }: { accountId: string }) {
             <a href="#history" className="text-sm text-primary underline-offset-4 hover:underline">{t("triage.showHistory")}</a>
           </div>
         </div>
-        <p className="text-sm text-muted-foreground">{t("triage.intro")}</p>
+        <p className="text-sm text-muted-foreground">{llm ? t("triage.intro") : t("triage.introRules")}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -120,7 +123,7 @@ export function TriagePage({ accountId }: { accountId: string }) {
           {propose.isPending && !propose.variables ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Wand2 className="h-4 w-4" aria-hidden />}
           {view ? t("triage.analyzeAgain") : t("triage.analyze")}
         </Button>
-        {propose.isPending && <output className="text-sm text-muted-foreground">{t("triage.analyzing")}</output>}
+        {propose.isPending && <output className="text-sm text-muted-foreground">{llm ? t("triage.analyzing") : t("triage.analyzingRules")}</output>}
       </div>
 
       {error && <p role="alert" className="text-sm text-destructive">{errorMessage(error)}</p>}

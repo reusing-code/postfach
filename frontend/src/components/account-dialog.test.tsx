@@ -177,18 +177,10 @@ const triageAccount: Account = {
 }
 
 describe("AccountDialog triage settings", () => {
-  it("hides them while the LLM capability is off", async () => {
+  it("shows them without the LLM capability, since rules work alone", async () => {
     mockApi({ "GET /capabilities": { llm: false } })
     renderDialog({ account: triageAccount })
-    await screen.findByLabelText("Name")
-    expect(screen.queryByText("Inbox triage")).toBeNull()
-  })
-
-  it("hides them when the capability cannot be read", async () => {
-    mockApi({})
-    renderDialog({ account: triageAccount })
-    await screen.findByLabelText("Name")
-    expect(screen.queryByText("Inbox triage")).toBeNull()
+    expect(await screen.findByText("Inbox triage")).toBeInTheDocument()
   })
 
   it("hides them for import accounts", async () => {
@@ -235,13 +227,13 @@ describe("AccountDialog triage settings", () => {
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("triage")
   })
 
-  it("does not send them while the capability is off", async () => {
+  it("sends them while the capability is off", async () => {
     mockApi({ "GET /capabilities": { llm: false } })
     const { user, onSubmit } = renderDialog({ account: triageAccount })
-    await screen.findByLabelText("Name")
+    await screen.findByText("Inbox triage")
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
-    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("triage")
+    expect(onSubmit.mock.calls[0][0]).toHaveProperty("triage")
   })
 
   it("adds and removes Kontor folders, drops empty rows and asks for a missing label", async () => {

@@ -13,7 +13,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { useDialogSubmit } from "@/hooks/use-dialog-submit"
 import { useLoadFolders, useTestConnection } from "@/hooks/use-accounts"
-import { useCapabilities } from "@/hooks/use-capabilities"
 import { errorMessage } from "@/lib/error-codes"
 import { DEFAULT_ARCHIVE_PATTERN, accountFormSchema, importAccountFormSchema } from "@/types/account"
 import type { Account, AccountFormData, AccountInput, ConnectionInput, ImportAccountInput, TriageSettings } from "@/types/account"
@@ -75,7 +74,6 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
   })
   const testConnection = useTestConnection()
   const folders = useLoadFolders()
-  const capabilities = useCapabilities()
   const { reset: resetTest } = testConnection
   const { reset: resetFolders } = folders
 
@@ -105,7 +103,7 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
     }
     // Triage settings belong to the stored connection: after a change the
     // server resets them, so they are only sent while the connection stays.
-    const withTriage = capabilities.llm && (!account || !connectionChanged(account, values))
+    const withTriage = !account || !connectionChanged(account, values)
     return handleSubmit({
       ...values,
       ...(password ? { password } : {}),
@@ -230,7 +228,7 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
                 )} />
               </>
             )}
-            {!isImport && capabilities.llm && (
+            {!isImport && (
               <FormField control={form.control} name="triage" render={({ field, fieldState }) => {
                 const errors = fieldState.error as { kontorFolders?: { label?: { message?: string } }[]; archivePattern?: { message?: string } } | undefined
                 return (

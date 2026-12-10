@@ -94,7 +94,6 @@
     "no_folders": "No folder is selected for this mailbox.",
     "export_running": "An export is already running. Wait until its download has finished.",
     "ticket_invalid": "The download link has expired. Start the download again.",
-    "llm_disabled": "AI inbox triage is not configured on this server.",
     "apply_unsupported": "The server supports neither MOVE nor UIDPLUS, so mail cannot be changed safely.",
     "llm_failed": "The AI service did not answer.",
     "llm_timeout": "The AI service took too long.",
@@ -167,11 +166,11 @@
     },
     "triage": {
       "title": "Inbox triage",
-      "hint": "Folders for AI-assisted triage of the inbox. Postfach copies and moves mail only after you confirm a batch; folders that do not exist yet are created then.",
+      "hint": "Folders for triage of the inbox by your rules and, when the server has one, the AI. Postfach copies and moves mail only after you confirm a batch; folders that do not exist yet are created then.",
       "paperless": "Paperless folder",
       "paperlessHint": "The folder paperless-ngx watches. Mail copied here is picked up by paperless.",
       "kontor": "Kontor folders",
-      "kontorHint": "Each target has a label the AI may choose and a folder. The AI only ever sees the labels, never the folder names.",
+      "kontorHint": "Each target has a label and a folder. Rules and the AI choose targets by label; the AI only ever sees the labels, never the folder names.",
       "targetLabel": "Label of Kontor folder {{n}}",
       "targetFolder": "Folder of Kontor folder {{n}}",
       "removeTarget": "Remove Kontor folder {{n}}",
@@ -412,7 +411,7 @@
     "rules": {
       "create": "New triage rule",
       "edit": "Edit triage rule",
-      "dialogHint": "Mails that match get this proposal from the next analysis on and are not sent to the AI. You still review and confirm every change.",
+      "dialogHint": "Mails that match get this proposal from the next analysis on, without asking the AI. You still review and confirm every change.",
       "fields": {
         "senderKind": "Match",
         "sender": "Sender",
@@ -462,6 +461,8 @@
       "editFor": "Edit the rule for {{match}}",
       "deleteFor": "Delete the rule for {{match}}",
       "deleteConfirm": "Delete the rule for {{sender}}? It no longer proposes anything from the next analysis on."
-    }
+    },
+    "introRules": "Triage works on the live inbox of the mailbox, independent of Postfach's archive, and never touches the archive. Your rules propose copies to your paperless and Kontor folders and keeping, filing away or deleting each mail they match; the other mails stay in the inbox. Deleting always means moving to Trash. Nothing changes until you confirm a batch. Run it before a backup, so what you trash never reaches the archive.",
+    "analyzingRules": "Reading the inbox and applying your rules."
   }
 }

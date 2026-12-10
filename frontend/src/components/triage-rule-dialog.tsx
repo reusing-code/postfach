@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
+import { useCapabilities } from "@/hooks/use-capabilities"
 import { useDialogSubmit } from "@/hooks/use-dialog-submit"
 import { domainOf, ruleFormSchema, ruleInput } from "@/types/triage"
 import type { RuleFormData, SenderKind, TriageRuleInput, TriageTarget } from "@/types/triage"
@@ -29,6 +30,7 @@ interface TriageRuleDialogProps {
 
 export function TriageRuleDialog({ open, onOpenChange, targets, initial, editing, onSubmit }: TriageRuleDialogProps) {
   const { t } = useTranslation()
+  const { llm } = useCapabilities()
   const form = useForm<RuleFormData>({
     resolver: standardSchemaResolver(ruleFormSchema) as Resolver<RuleFormData>,
     defaultValues: empty,
@@ -118,7 +120,7 @@ export function TriageRuleDialog({ open, onOpenChange, targets, initial, editing
                     <option value="trash">{t("triage.disposition.trash")}</option>
                   </select>
                 </FormControl>
-                <FormDescription>{t("triage.rules.actionHint")}</FormDescription>
+                {llm && <FormDescription>{t("triage.rules.actionHint")}</FormDescription>}
               </FormItem>
             )} />
             <DialogFooter>
