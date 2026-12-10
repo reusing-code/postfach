@@ -102,15 +102,20 @@ type inbox struct {
 	caps     imapx.Caps
 	validity uint32
 	msgs     []imapx.InboxMessage
+	// ruled are the mails a rule matched; rest the others, the only ones
+	// whose excerpts are read and that go to the LLM.
+	ruled    map[uint32]Rule
+	rest     []imapx.InboxMessage
 	excerpts map[uint32]string
 	hasMore  bool
 	nextUID  uint32
 }
 
 // readInbox connects read-only, reads the folders and the next mails of the
-// inbox and closes the connection before the caller talks to the LLM.
-func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterUID uint32) (inbox, error) {
-	var in inbox
+// inbox, matches them against the rules and closes the connection before
+// the caller talks to the LLM. Excerpts are read only for unmatched mails.
+func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterUID uint32, rules []Rule) (inbox, error) {
+	in := inbox{ruled: map[uint32]Rule{}}
 	sess, err := s.Dialer.Connect(ctx, params)
 	if err != nil {
 		return in, err
@@ -139,16 +144,22 @@ func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterU
 		return in, err
 	}
 	for _, m := range all {
-		if !m.Deleted {
-			in.msgs = append(in.msgs, m)
+		if m.Deleted {
+			continue
+		}
+		in.msgs = append(in.msgs, m)
+		if r, ok := matchRule(rules, m.From.Address, m.Subject); ok {
+			in.ruled[m.UID] = r
+		} else {
+			in.rest = append(in.rest, m)
 		}
 	}
-	raw, err := sess.FetchExcerpts(in.msgs, textExcerptBytes, htmlExcerptBytes)
+	raw, err := sess.FetchExcerpts(in.rest, textExcerptBytes, htmlExcerptBytes)
 	if err != nil {
 		return in, err
 	}
-	in.excerpts = make(map[uint32]string, len(in.msgs))
-	for _, m := range in.msgs {
+	in.excerpts = make(map[uint32]string, len(in.rest))
+	for _, m := range in.rest {
 		if b, ok := raw[m.UID]; ok {
 			in.excerpts[m.UID] = mailparse.Excerpt(b, m.Text.Encoding, m.Text.Charset, m.Text.HTML, ExcerptRunes)
 		}
@@ -156,8 +167,9 @@ func (s *Service) readInbox(ctx context.Context, params imapx.ConnParams, afterU
 	return in, nil
 }
 
-// Propose reads the next mails of the inbox and asks the LLM for an action
-// per mail. It changes nothing on the server and stores nothing.
+// Propose reads the next mails of the inbox, applies the mailbox's rules and
+// asks the LLM for an action for every mail no rule matched. It changes
+// nothing on the server; it stores only the hit counts of the rules.
 func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUID uint32) (Proposal, error) {
 	start := time.Now()
 	acc, params, err := s.loadAccount(ctx, userID, accountID)
@@ -172,7 +184,14 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 	ctx, cancel := context.WithTimeout(ctx, ProposeTimeout)
 	defer cancel()
 
-	in, err := s.readInbox(ctx, params, afterUID)
+	var rules []Rule
+	if s.Rules != nil {
+		if rules, err = s.Rules.Enabled(ctx, userID, accountID); err != nil {
+			s.Logger.Error("reading the triage rules failed", "user_id", userID, "account_id", accountID, "error", err)
+			return Proposal{}, err
+		}
+	}
+	in, err := s.readInbox(ctx, params, afterUID, rules)
 	if err != nil {
 		s.Logger.Info("triage read failed", "user_id", userID, "account_id", accountID, "code", imapx.Code(err))
 		return Proposal{}, err
@@ -211,6 +230,11 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 	}
 
 	run := s.classify(ctx, in, targets, o)
+	hits := map[string]int{}
+	for uid, r := range in.ruled {
+		run.decisions[uid] = ruleDecision(r, o)
+		hits[r.ID]++
+	}
 	copied, err := s.guard().Copied(ctx, accountID, in.validity, uidsOf(in.msgs))
 	if err != nil {
 		s.Logger.Error("reading the triage run log failed", "user_id", userID, "account_id", accountID, "error", err)
@@ -227,9 +251,14 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 		p.Items = append(p.Items, item)
 	}
 	p.Destinations = destinations(in.folders, targets, trash, archives)
+	if s.Rules != nil {
+		if err := s.Rules.RecordHits(ctx, accountID, hits, s.now()); err != nil {
+			s.Logger.Error("recording triage rule hits failed", "user_id", userID, "account_id", accountID, "error", err)
+		}
+	}
 
 	s.Logger.Info("triage proposed", "user_id", userID, "account_id", accountID, "mails", len(p.Items),
-		"batches", run.batches, "llm_calls", run.calls, "llm_error", run.llmError, "duration", time.Since(start).String())
+		"rule_matched", len(in.ruled), "batches", run.batches, "llm_calls", run.calls, "llm_error", run.llmError, "duration", time.Since(start).String())
 	return p, nil
 }
 
@@ -246,6 +275,24 @@ type decision struct {
 	copyTo      []string
 	disposition string
 	reason      string
+	source      string
+	ruleID      string
+}
+
+// ruleDecision turns a matched rule into a decision within the offer: keys
+// of targets removed since are dropped, and trash without a known Trash
+// folder becomes keep.
+func ruleDecision(r Rule, o offer) decision {
+	d := decision{copyTo: []string{}, disposition: r.Disposition, reason: ReasonRule, source: SourceRule, ruleID: r.ID}
+	for _, k := range r.CopyTo {
+		if slices.Contains(o.keys, k) {
+			d.copyTo = append(d.copyTo, k)
+		}
+	}
+	if d.disposition == DispTrash && !slices.Contains(o.dispositions, DispTrash) {
+		d.disposition, d.reason = DispKeep, ReasonTrashUnavailable
+	}
+	return d
 }
 
 type classification struct {
@@ -255,7 +302,8 @@ type classification struct {
 	calls     int
 }
 
-// classify sends the mails in batches and returns a decision for every one.
+// classify sends the mails no rule matched in batches and returns a decision
+// for every one.
 // Mails the model did not answer usably after maxAttempts get keep with
 // llm_unusable; after a transport failure the rest gets keep with
 // llm_failed and no more calls are made.
@@ -267,10 +315,10 @@ func (s *Service) classify(ctx context.Context, in inbox, targets []accounts.Tar
 	}
 	keepAll := func(msgs []imapx.InboxMessage, reason string) {
 		for _, m := range msgs {
-			res.decisions[m.UID] = decision{disposition: DispKeep, reason: reason}
+			res.decisions[m.UID] = decision{disposition: DispKeep, reason: reason, source: SourceLLM}
 		}
 	}
-	for batch := range slices.Chunk(in.msgs, BatchSize) {
+	for batch := range slices.Chunk(in.rest, BatchSize) {
 		res.batches++
 		if res.llmError != "" {
 			keepAll(batch, ReasonLLMFailed)
@@ -287,7 +335,7 @@ func (s *Service) classify(ctx context.Context, in inbox, targets []accounts.Tar
 			var next []imapx.InboxMessage
 			for i, m := range pending {
 				if it, ok := accepted[i+1]; ok {
-					res.decisions[m.UID] = decision{copyTo: it.CopyTo, disposition: it.Disposition, reason: it.Reason}
+					res.decisions[m.UID] = decision{copyTo: it.CopyTo, disposition: it.Disposition, reason: it.Reason, source: SourceLLM}
 				} else {
 					next = append(next, m)
 				}
@@ -359,7 +407,7 @@ func llmErrorCode(err error) string {
 // folder cannot be resolved falls back to keep.
 func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bool, cfg accounts.TriageConfig, delimiter string) Item {
 	if d.disposition == "" {
-		d = decision{disposition: DispKeep, reason: ReasonLLMFailed}
+		d = decision{disposition: DispKeep, reason: ReasonLLMFailed, source: SourceLLM}
 	}
 	date := archive.SortDate(m.Date, m.InternalDate, s.now()).UTC()
 	item := Item{
@@ -372,6 +420,8 @@ func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bo
 		CopyTo:         []string{},
 		Disposition:    d.disposition,
 		Reason:         d.reason,
+		Source:         d.source,
+		RuleID:         d.ruleID,
 	}
 	if item.Attachments == nil {
 		item.Attachments = []imapx.AttachmentInfo{}

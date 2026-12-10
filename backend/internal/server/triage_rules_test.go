@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reusing-code/postfach/backend/internal/imapfake"
 	"github.com/reusing-code/postfach/backend/internal/llm/llmtest"
@@ -76,6 +77,7 @@ func TestTriageRulesLogNoPrivateData(t *testing.T) {
 	_, token := a.register(t, "max@example.com")
 	acc := a.createAccount(t, token, accountBody(srv, "Mail", imapfake.DefaultPassword, triageSettings))
 	path := rulesPath(acc.ID)
+	srv.Append("INBOX", []byte("From: canary-sender@canary-domain.org\r\nSubject: canary-subject 1\r\n\r\nbody"), time.Now())
 
 	var errorBodies []string
 	for _, body := range []string{
@@ -94,9 +96,16 @@ func TestTriageRulesLogNoPrivateData(t *testing.T) {
 	if len(errorBodies) != 6 {
 		t.Fatalf("error responses = %d, want 6", len(errorBodies))
 	}
+	rec := a.request(t, http.MethodPost, "/api/v1/accounts/"+acc.ID+"/triage", token, "")
+	expectStatus(t, rec, http.StatusOK)
+	var p triage.Proposal
+	decode(t, rec, &p)
+	if len(p.Items) != 1 || p.Items[0].Source != triage.SourceRule {
+		t.Fatalf("proposal = %+v", p)
+	}
 	out := logs.String()
-	if !strings.Contains(out, "triage rule created") {
-		t.Errorf("no log line for the created rule:\n%s", out)
+	if !strings.Contains(out, "triage rule created") || !strings.Contains(out, "rule_matched=1") {
+		t.Errorf("no log lines for the rule and the proposal:\n%s", out)
 	}
 	metrics := a.request(t, http.MethodGet, "/metrics", "", "").Body.String()
 	for _, canary := range []string{"canary-sender", "canary-domain", "canary-subject", "canary-key", "canary-disposition"} {

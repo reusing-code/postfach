@@ -57,7 +57,7 @@ All settings are environment variables, validated at startup. An invalid value s
 
 The LLM settings are for the opt-in inbox triage feature and are off by default; with `LLM_BASE_URL` unset nothing is ever sent anywhere. `LLM_MODEL` or `LLM_API_KEY` without `LLM_BASE_URL`, a `LLM_BASE_URL` without `LLM_MODEL`, a base URL that is not an absolute http(s) URL and a non-positive `LLM_TIMEOUT` stop the server at startup. The startup log says `llm enabled` or `llm disabled` and never shows the URL, model or key.
 
-When the feature is used, the endpoint receives, for each inbox mail being triaged: the sender's name and address, the subject, the date, the file names and content types of the attachments, and a plain-text excerpt of at most 2000 characters of the body. It does not receive recipients (To, Cc, Bcc), other headers, mail HTML, folder names or attachment content. Use an endpoint you trust with this data. Prompts and answers are never logged, and error messages returned to the web UI never contain text of the endpoint.
+When the feature is used, the endpoint receives, for each inbox mail being triaged that none of the mailbox's triage rules matches: the sender's name and address, the subject, the date, the file names and content types of the attachments, and a plain-text excerpt of at most 2000 characters of the body. It does not receive recipients (To, Cc, Bcc), other headers, mail HTML, folder names or attachment content. Use an endpoint you trust with this data. Prompts and answers are never logged, and error messages returned to the web UI never contain text of the endpoint.
 
 ## Reverse proxy
 

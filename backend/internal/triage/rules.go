@@ -322,3 +322,57 @@ func (s *RuleStore) Delete(ctx context.Context, userID, accountID, id string) er
 	}
 	return nil
 }
+
+// matches reports whether the rule applies to a mail from the lower-cased
+// address with the subject.
+func (r Rule) matches(address, subject string) bool {
+	switch r.SenderKind {
+	case SenderAddress:
+		if address != r.Sender {
+			return false
+		}
+	case SenderDomain:
+		_, domain, ok := strings.Cut(address, "@")
+		if !ok || (domain != r.Sender && !strings.HasSuffix(domain, "."+r.Sender)) {
+			return false
+		}
+	default:
+		return false
+	}
+	return r.Subject == "" || strings.Contains(strings.ToLower(subject), strings.ToLower(r.Subject))
+}
+
+// matchRule returns the first rule of the sorted list that applies.
+func matchRule(rules []Rule, address, subject string) (Rule, bool) {
+	for _, r := range rules {
+		if r.Enabled && r.matches(address, subject) {
+			return r, true
+		}
+	}
+	return Rule{}, false
+}
+
+// Enabled returns the enabled rules of a mailbox, the most specific first.
+func (s *RuleStore) Enabled(ctx context.Context, userID, accountID string) ([]Rule, error) {
+	all, err := s.List(ctx, userID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(r Rule) bool { return !r.Enabled }), nil
+}
+
+// RecordHits adds the number of mails each rule matched in a proposal and
+// sets its last use.
+func (s *RuleStore) RecordHits(ctx context.Context, accountID string, hits map[string]int, now time.Time) error {
+	if len(hits) == 0 {
+		return nil
+	}
+	return db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		for id, n := range hits {
+			if _, err := tx.ExecContext(ctx, "UPDATE triage_rules SET hits = hits + ?, last_used_at = ? WHERE account_id = ? AND id = ?", n, now.Unix(), accountID, id); err != nil {
+				return fmt.Errorf("recording triage rule hits: %w", err)
+			}
+		}
+		return nil
+	})
+}

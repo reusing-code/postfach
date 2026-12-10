@@ -34,8 +34,8 @@ const (
 	DispTrash   = "trash"
 )
 
-// Reasons: a closed set, so the UI can translate them. The last three are
-// set by the server, never by the model.
+// Reasons: a closed set, so the UI can translate them. Those after
+// ReasonOther are set by the server, never by the model.
 const (
 	ReasonSpam               = "spam"
 	ReasonAdvertising        = "advertising"
@@ -48,6 +48,16 @@ const (
 	ReasonLLMFailed          = "llm_failed"
 	ReasonLLMUnusable        = "llm_unusable"
 	ReasonArchiveUnavailable = "archive_unavailable"
+	// ReasonRule: a rule made the proposal. ReasonTrashUnavailable: a rule
+	// said trash, but no Trash folder is known.
+	ReasonRule             = "rule"
+	ReasonTrashUnavailable = "trash_unavailable"
+)
+
+// Sources of a proposal item.
+const (
+	SourceRule = "rule"
+	SourceLLM  = "llm"
 )
 
 var modelReasons = []string{ReasonSpam, ReasonAdvertising, ReasonNotification, ReasonLoginCode, ReasonDocument, ReasonInvoice, ReasonPersonal, ReasonOther}
@@ -89,6 +99,8 @@ type Item struct {
 	Disposition    string                 `json:"disposition"`
 	ArchiveFolder  string                 `json:"archiveFolder"`
 	Reason         string                 `json:"reason"`
+	Source         string                 `json:"source"`
+	RuleID         string                 `json:"ruleId,omitempty"`
 }
 
 type Proposal struct {

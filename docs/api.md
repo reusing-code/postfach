@@ -177,7 +177,7 @@ Only available when an LLM endpoint is configured (see [self-hosting](self-hosti
 
 Body (optional; an empty body means `{}`): `{afterUid?}`, the cursor `nextAfterUid` of the previous answer (default 0).
 
-Proposing is read-only: the inbox is opened with `EXAMINE` and read with `BODY.PEEK`, so no flag changes, and the IMAP connection is closed before the LLM is asked. Nothing about the mails is stored. The mailbox is reserved for the duration (a backup cannot start, and a second triage is refused). The request takes the time of the LLM calls, at most 5 minutes.
+Proposing is read-only: the inbox is opened with `EXAMINE` and read with `BODY.PEEK`, so no flag changes, and the IMAP connection is closed before the LLM is asked. The mailbox's enabled [rules](#triage-rules) are applied first: a mail a rule matches gets the rule's proposal, its body is not read and it is not sent to the LLM. Nothing about the mails is stored; only the matched rules' `hits` and `lastUsedAt` are updated. The mailbox is reserved for the duration (a backup cannot start, and a second triage is refused). The request takes the time of the LLM calls, at most 5 minutes.
 
 `Proposal`:
 
@@ -190,7 +190,7 @@ Proposing is read-only: the inbox is opened with `EXAMINE` and read with `BODY.P
   "items": [{
     "uid": 12, "from": {"name": "Bob", "address": "bob@example.com"}, "subject": "Invoice 42", "date": "2025-06-02T10:00:00Z",
     "hasAttachments": true, "attachments": [{"name": "invoice.pdf", "contentType": "application/pdf"}],
-    "copyTo": ["paperless"], "disposition": "archive", "archiveFolder": "archive/2025", "reason": "invoice"
+    "copyTo": ["paperless"], "disposition": "archive", "archiveFolder": "archive/2025", "reason": "invoice", "source": "llm"
   }],
   "hasMore": true, "nextAfterUid": 211
 }
@@ -199,7 +199,8 @@ Proposing is read-only: the inbox is opened with `EXAMINE` and read with `BODY.P
 - `items` are the mails of the inbox above `afterUid` in UID order, at most 200 per call; mails flagged `\Deleted` by someone else are left out. `hasMore` says more mail remains, `nextAfterUid` is the cursor for the next call (0 when `hasMore` is false). `uidValidity` is the inbox's; a cursor from another `UIDVALIDITY` is meaningless.
 - `date` is the date the archive sorts by: the `Date` header, else the internal date, in UTC. `archiveFolder` is the archive pattern for that date's year with the server's hierarchy delimiter, set for every mail (also a kept one, so the user can switch it to archive) unless it cannot be resolved; `destinations` lists the archive folder of every mail.
 - `disposition` is `keep`, `archive` or `trash`. `copyTo` holds target keys (`paperless` or the ID of a Kontor target); copies happen first, the disposition afterwards. `trash` is only proposed when a Trash folder is known; `trashFolder` is `null` otherwise.
-- `reason` is one of `spam`, `advertising`, `notification`, `login_code`, `document`, `invoice`, `personal`, `other`, or set by the server: `llm_failed` (the LLM did not answer, see `llmError`), `llm_unusable` (the answer for this mail was unusable after a retry), `archive_unavailable` (the archive folder could not be resolved). Such mails are `keep` without copies.
+- `source` is `rule` (a rule made the proposal; `ruleId` names it) or `llm`.
+- `reason` is one of `spam`, `advertising`, `notification`, `login_code`, `document`, `invoice`, `personal`, `other`, or set by the server: `rule` (the rule's action), `llm_failed` (the LLM did not answer, see `llmError`), `llm_unusable` (the answer for this mail was unusable after a retry), `archive_unavailable` (the archive folder could not be resolved), `trash_unavailable` (a rule said trash, but no Trash folder is known). The last four are `keep`; the LLM ones without copies, the rule ones with the rule's copies. A rule's copy keys whose target was removed are left out.
 - `llmError` (`llm_failed` or `llm_timeout`) is present when the LLM call failed; the answer is still `200` with every mail not yet proposed as `keep`. Nothing is ever applied by a proposal.
 - `canApply` is `false` when the server has neither `MOVE` nor `UIDPLUS`; proposals are suggestions only then.
 - `destinations` lists the folders an apply would use (target folders, Trash, the archive folders of the items) and whether each exists; missing ones would be created. `trashInBackup` is `true` when the Trash folder is selected for backup, directly or through a parent with `includeSubfolders`: trashed mail would then reach the archive.
