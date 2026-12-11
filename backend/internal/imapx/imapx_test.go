@@ -254,6 +254,58 @@ func TestFolders(t *testing.T) {
 	}
 }
 
+// TestFoldersSpecialUseLikeGmail: Gmail drops the special-use attributes
+// from LIST RETURN (STATUS ...) unless RETURN (SPECIAL-USE) is requested.
+func TestFoldersSpecialUseLikeGmail(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		opts []imapfake.Option
+	}{
+		{"with LIST-STATUS", []imapfake.Option{imapfake.WithListStatus(), imapfake.WithSpecialUse()}},
+		{"without LIST-STATUS", []imapfake.Option{imapfake.WithSpecialUse()}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := imapfake.New(t, tt.opts...)
+			srv.AddFolder("[Gmail]", 2, imap.MailboxAttrNoSelect)
+			srv.AddFolder("[Gmail]/All Mail", 3, imap.MailboxAttrAll)
+			srv.AddFolder("[Gmail]/Bin", 4, imap.MailboxAttrTrash)
+			s, err := Dialer{RootCAs: srv.RootCAs()}.Connect(t.Context(), params(srv, SecurityTLS))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+
+			raw, err := s.client.List("", "*", &imap.ListOptions{ReturnStatus: &imap.StatusOptions{NumMessages: true}}).Collect()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range raw {
+				if d.Mailbox == "[Gmail]/Bin" && slices.Contains(d.Attrs, imap.MailboxAttrTrash) {
+					t.Fatal("fake sent \\Trash without RETURN (SPECIAL-USE)")
+				}
+			}
+
+			folders, err := s.Folders()
+			if err != nil {
+				t.Fatal(err)
+			}
+			byName := map[string]Folder{}
+			for _, f := range folders {
+				byName[f.Name] = f
+			}
+			if got := byName["[Gmail]/All Mail"].SpecialUse; !slices.Equal(got, []string{"all"}) {
+				t.Errorf("All Mail special use = %v", got)
+			}
+			if got := byName["[Gmail]/Bin"].SpecialUse; !slices.Equal(got, []string{"trash"}) {
+				t.Errorf("Bin special use = %v", got)
+			}
+			if byName["[Gmail]"].Selectable {
+				t.Error("\\Noselect folder reported selectable")
+			}
+		})
+	}
+}
+
 func TestFoldersWithoutListStatus(t *testing.T) {
 	srv := imapfake.New(t)
 	s, err := Dialer{RootCAs: srv.RootCAs()}.Connect(t.Context(), params(srv, SecurityTLS))

@@ -61,6 +61,12 @@ func WithUser(name, password string) Option {
 // WithListStatus advertises LIST-STATUS, so LIST can return message counts.
 func WithListStatus() Option { return func(s *Server) { s.listStatus = true } }
 
+// WithSpecialUse advertises SPECIAL-USE and LIST-EXTENDED and behaves like
+// Gmail: a LIST with RETURN options carries the special-use attributes
+// (\All, \Trash, ...) only when RETURN (SPECIAL-USE) asks for them; a plain
+// LIST always does.
+func WithSpecialUse() Option { return func(s *Server) { s.specialUse = true } }
+
 // WithoutMove stops the server advertising MOVE; an incoming MOVE is
 // recorded and refused.
 func WithoutMove() Option { return func(s *Server) { s.noMove = true } }
@@ -106,6 +112,7 @@ type Server struct {
 	user       string
 	password   string
 	listStatus bool
+	specialUse bool
 	noMove     bool
 	noUIDPlus  bool
 
@@ -169,6 +176,10 @@ func New(t testing.TB, opts ...Option) *Server {
 	if s.listStatus {
 		caps[imap.CapListExtended] = struct{}{}
 		caps[imap.CapListStatus] = struct{}{}
+	}
+	if s.specialUse {
+		caps[imap.CapListExtended] = struct{}{}
+		caps[imap.CapSpecialUse] = struct{}{}
 	}
 	options := &imapserver.Options{
 		NewSession: func(c *imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {

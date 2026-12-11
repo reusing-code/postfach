@@ -392,11 +392,14 @@ var specialUse = map[imap.MailboxAttr]string{
 func Truncated(folders []Folder) bool { return len(folders) >= MaxFolders }
 
 // Folders lists every folder, with message counts when the server supports
-// LIST-STATUS; at most MaxFolders (see Truncated).
+// LIST-STATUS; at most MaxFolders (see Truncated). With RETURN (STATUS)
+// it also asks for RETURN (SPECIAL-USE) when the server has SPECIAL-USE:
+// Gmail leaves the special-use attributes out of an extended LIST otherwise.
 func (s *Session) Folders() ([]Folder, error) {
+	caps := s.client.Caps()
 	var opts *imap.ListOptions
-	if s.client.Caps().Has(imap.CapListStatus) {
-		opts = &imap.ListOptions{ReturnStatus: &imap.StatusOptions{NumMessages: true}}
+	if caps.Has(imap.CapListStatus) {
+		opts = &imap.ListOptions{ReturnStatus: &imap.StatusOptions{NumMessages: true}, ReturnSpecialUse: caps.Has(imap.CapSpecialUse)}
 	}
 	cmd := s.client.List("", "*", opts)
 	var out []Folder

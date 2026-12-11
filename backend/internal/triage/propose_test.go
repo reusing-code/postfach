@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2"
 	"github.com/reusing-code/postfach/backend/internal/accounts"
 	"github.com/reusing-code/postfach/backend/internal/imapfake"
 	"github.com/reusing-code/postfach/backend/internal/llm"
@@ -374,6 +375,17 @@ func TestTrashDetection(t *testing.T) {
 		}
 		if in := requestInputs(t, e.fake)[0]; !slices.Contains(in.Dispositions, DispTrash) {
 			t.Errorf("dispositions = %v", in.Dispositions)
+		}
+	})
+	t.Run("special-use on a Gmail-like server", func(t *testing.T) {
+		e := newEnv(t, nil, imapfake.WithListStatus(), imapfake.WithSpecialUse())
+		e.srv.AddFolder("[Gmail]", 2, imap.MailboxAttrNoSelect)
+		e.srv.AddFolder("[Gmail]/Bin", 3, trashAttr())
+		e.addMails(1)
+		e.answer(always(DispTrash))
+		p := e.propose(0)
+		if p.TrashFolder == nil || *p.TrashFolder != "[Gmail]/Bin" || p.Items[0].Disposition != DispTrash {
+			t.Errorf("trash = %v, item %+v", p.TrashFolder, p.Items[0])
 		}
 	})
 	t.Run("override wins", func(t *testing.T) {

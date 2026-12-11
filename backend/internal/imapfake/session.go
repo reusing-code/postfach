@@ -121,7 +121,11 @@ func (s *session) List(w *imapserver.ListWriter, ref string, patterns []string, 
 		if !match {
 			continue
 		}
-		data := &imap.ListData{Mailbox: f.name, Delim: s.srv.delim, Attrs: f.attrs}
+		attrs := f.attrs
+		if s.srv.specialUse && hasReturnOptions(options) && !options.ReturnSpecialUse {
+			attrs = withoutSpecialUse(attrs)
+		}
+		data := &imap.ListData{Mailbox: f.name, Delim: s.srv.delim, Attrs: attrs}
 		if options != nil && options.ReturnStatus != nil && !hasAttr(f.attrs, imap.MailboxAttrNoSelect) {
 			data.Status = f.status(options.ReturnStatus)
 		}
@@ -134,6 +138,25 @@ func (s *session) List(w *imapserver.ListWriter, ref string, patterns []string, 
 		}
 	}
 	return nil
+}
+
+func hasReturnOptions(o *imap.ListOptions) bool {
+	return o != nil && (o.ReturnStatus != nil || o.ReturnSubscribed || o.ReturnChildren || o.ReturnSpecialUse)
+}
+
+var specialUseAttrs = []imap.MailboxAttr{
+	imap.MailboxAttrAll, imap.MailboxAttrArchive, imap.MailboxAttrDrafts, imap.MailboxAttrFlagged,
+	imap.MailboxAttrJunk, imap.MailboxAttrSent, imap.MailboxAttrTrash, imap.MailboxAttrImportant,
+}
+
+func withoutSpecialUse(attrs []imap.MailboxAttr) []imap.MailboxAttr {
+	var out []imap.MailboxAttr
+	for _, a := range attrs {
+		if !slices.Contains(specialUseAttrs, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func (s *session) Status(name string, options *imap.StatusOptions) (*imap.StatusData, error) {
