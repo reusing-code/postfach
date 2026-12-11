@@ -13,6 +13,7 @@ Errors have the shape `{"error": "<message>", "code": "<code>"}`. `code` is stab
 | `invalid_input` | 400 | A field violates a rule (the message names it); a malformed message or part ID |
 | `invalid_query` | 400 | `GET /messages` with a malformed parameter |
 | `password_required` | 400 | Connection test, folder list or update that would reuse the stored password for another `host`, `port`, `security` or `username` |
+| `invalid_copy_account` | 400 | Create or update with a `triage.copyAccountId` that is not another IMAP mailbox of the user |
 | `query_too_long` | 400 | `GET /messages` with `q`, `from`, `to` or `folder` over 512 bytes |
 | `invalid_credentials` | 401 | Login with an unknown email or a wrong password |
 | `registration_closed` | 403 | Sign-up while registration is closed |
@@ -91,7 +92,7 @@ Rules and errors:
   "folders": [{"name": "archive", "includeSubfolders": true}, {"name": "Sent", "includeSubfolders": false}],
   "triage": {
     "paperlessFolder": "Paperless", "kontorFolders": [{"id": "0a1b2c3d", "label": "Kontor", "folder": "Kontor/Inbox"}],
-    "archivePattern": "archive/{year}", "trashFolder": ""
+    "archivePattern": "archive/{year}", "trashFolder": "", "copyAccountId": ""
   },
   "createdAt": "2026-12-05T10:00:00Z", "updatedAt": "2026-12-05T10:00:00Z"
 }
@@ -109,7 +110,7 @@ Create/update body (IMAP accounts): `{name, enabled?, host, port?, security?, us
 - `password` is required on create (≤ 1024 bytes, no line breaks). On update, a missing or empty `password` keeps the stored one.
 - The stored password is reused only while `host` (compared case-insensitively), `port`, `security` and `username` stay as stored. An update that changes any of them without a `password` is `400 password_required` and changes nothing; this keeps a stolen session token from sending the stored password to another server or over a weaker connection.
 - `folders`: at most 200 selections, names 1..1024 bytes without control characters; duplicates are merged. `includeSubfolders` also selects every folder below it, by the server's hierarchy delimiter.
-- `triage`: `{paperlessFolder, kontorFolders: [{id?, label, folder}], archivePattern, trashFolder}`. Folders are 0..1024 bytes without control characters and never `INBOX`; an empty folder means "not configured". At most 10 Kontor targets with unique labels (1..50 characters, compared case-insensitively); no two targets share a folder. `id` is assigned by the server (8 hex characters); send the ID back to keep it, leave it out for a new target. `archivePattern` (≤ 255 bytes, empty = `archive/{year}`) may use `{year}` as its only placeholder and must give a valid folder name. `trashFolder` overrides the Trash folder detected by its special-use attribute. A missing `triage` on update keeps the stored settings, unless host, port or username change: then the settings are reset to the defaults (the folders belong to another server). A missing `triage` on create means the defaults.
+- `triage`: `{paperlessFolder, kontorFolders: [{id?, label, folder}], archivePattern, trashFolder, copyAccountId?}`. `copyAccountId` (empty = this mailbox) names another IMAP mailbox of the user that holds the paperless and Kontor folders: triage then copies into that mailbox (see [Inbox triage](#inbox-triage)); it may be disabled. A new or changed value that is not another IMAP mailbox of the user is `400 invalid_copy_account`; an unchanged one is not checked again, so a copy mailbox deleted later stays in the settings and its targets count as removed. Folders are 0..1024 bytes without control characters and never `INBOX`; an empty folder means "not configured". At most 10 Kontor targets with unique labels (1..50 characters, compared case-insensitively); no two targets share a folder. `id` is assigned by the server (8 hex characters); send the ID back to keep it, leave it out for a new target. `archivePattern` (≤ 255 bytes, empty = `archive/{year}`) may use `{year}` as its only placeholder and must give a valid folder name. `trashFolder` overrides the Trash folder detected by its special-use attribute. A missing `triage` on update keeps the stored settings, unless host, port or username change: then the settings are reset to the defaults (the folders belong to another server). A missing `triage` on create means the defaults.
 - `enabled` defaults to `true` on create and keeps its value on update when missing.
 - PUT replaces the connection fields and the folder list (and the triage settings when `triage` is given).
 - Violations: `400 invalid_input` with a message naming the rule.

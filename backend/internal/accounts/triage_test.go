@@ -14,11 +14,13 @@ func TestTriageValidateNormalises(t *testing.T) {
 		PaperlessFolder: " Paperless ",
 		KontorFolders:   []KontorTarget{{Label: " Kontor ", Folder: " Kontor/In "}, {ID: "0a1b2c3d", Label: "Other", Folder: "Other"}},
 		TrashFolder:     " Bin ",
+		CopyAccountID:   " 6F1C2D3E-4B5A-4C6D-8E7F-8091A2B3C4D5 ",
 	}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if c.PaperlessFolder != "Paperless" || c.TrashFolder != "Bin" || c.ArchivePattern != DefaultArchivePattern {
+	if c.PaperlessFolder != "Paperless" || c.TrashFolder != "Bin" || c.ArchivePattern != DefaultArchivePattern ||
+		c.CopyAccountID != "6f1c2d3e-4b5a-4c6d-8e7f-8091a2b3c4d5" {
 		t.Errorf("normalised = %+v", c)
 	}
 	if k := c.KontorFolders[0]; k.Label != "Kontor" || k.Folder != "Kontor/In" || !targetIDPattern.MatchString(k.ID) {
@@ -69,6 +71,7 @@ func TestTriageValidateRejects(t *testing.T) {
 		"pattern empty segment": {ArchivePattern: "archive//{year}"},
 		"pattern wildcard":      {ArchivePattern: "archive/*"},
 		"pattern percent":       {ArchivePattern: "archive/%{year}"},
+		"copy account not uuid": {CopyAccountID: "mailbox"},
 	} {
 		if err := c.Validate(); err == nil {
 			t.Errorf("%s: accepted", name)

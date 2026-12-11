@@ -96,6 +96,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := h.store.Create(r.Context(), middleware.GetUserID(r.Context()), in)
+	if errors.Is(err, ErrInvalidCopyAccount) {
+		invalidCopyAccount(h.logger, w)
+		return
+	}
 	if err != nil {
 		httputil.StoreError(h.logger, w, err)
 		return
@@ -144,6 +148,10 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		passwordRequired(h.logger, w)
 		return
 	}
+	if errors.Is(err, ErrInvalidCopyAccount) {
+		invalidCopyAccount(h.logger, w)
+		return
+	}
 	if err != nil {
 		httputil.StoreError(h.logger, w, err)
 		return
@@ -180,6 +188,10 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 func passwordRequired(logger *slog.Logger, w http.ResponseWriter) {
 	httputil.WriteError(logger, w, http.StatusBadRequest, "password_required",
 		"the stored password is only used for the stored server, port, security and username; enter the password")
+}
+
+func invalidCopyAccount(logger *slog.Logger, w http.ResponseWriter) {
+	httputil.WriteError(logger, w, http.StatusBadRequest, "invalid_copy_account", ErrInvalidCopyAccount.Error())
 }
 
 func notIMAP(logger *slog.Logger, w http.ResponseWriter) {

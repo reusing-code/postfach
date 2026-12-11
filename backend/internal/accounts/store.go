@@ -115,8 +115,36 @@ func marshalTriage(t *TriageConfig) (string, error) {
 	return string(b), nil
 }
 
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// checkCopyAccount accepts a copy mailbox that is another IMAP mailbox of
+// the user. An unchanged ID is not checked again: a copy mailbox deleted
+// later is resolved when triage runs, and must not block other edits.
+func checkCopyAccount(ctx context.Context, q querier, userID, selfID, stored string, t *TriageConfig) error {
+	if t == nil || t.CopyAccountID == "" || t.CopyAccountID == stored {
+		return nil
+	}
+	if t.CopyAccountID == selfID {
+		return ErrInvalidCopyAccount
+	}
+	var ok bool
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM accounts WHERE user_id = ? AND id = ? AND kind = ?)", userID, t.CopyAccountID, KindIMAP).Scan(&ok)
+	if err != nil {
+		return fmt.Errorf("checking the copy mailbox: %w", err)
+	}
+	if !ok {
+		return ErrInvalidCopyAccount
+	}
+	return nil
+}
+
 // Create stores a new IMAP account from a validated input.
 func (s *Store) Create(ctx context.Context, userID string, in Input) (Account, error) {
+	if err := checkCopyAccount(ctx, s.db, userID, "", "", in.Triage); err != nil {
+		return Account{}, err
+	}
 	enc, err := s.encrypt(*in.Password)
 	if err != nil {
 		return Account{}, err
@@ -183,6 +211,9 @@ func (s *Store) Update(ctx context.Context, userID, id string, in Input) (Accoun
 		}
 		triage := cur.triageJSON
 		if in.Triage != nil {
+			if err := checkCopyAccount(ctx, tx, userID, id, cur.Triage.CopyAccountID, in.Triage); err != nil {
+				return err
+			}
 			if triage, err = marshalTriage(in.Triage); err != nil {
 				return err
 			}

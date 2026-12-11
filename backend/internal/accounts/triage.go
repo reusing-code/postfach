@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -36,7 +38,14 @@ type TriageConfig struct {
 	KontorFolders   []KontorTarget `json:"kontorFolders"`
 	ArchivePattern  string         `json:"archivePattern"`
 	TrashFolder     string         `json:"trashFolder"`
+	// CopyAccountID names another IMAP mailbox of the user that holds the
+	// copy-target folders; "" means this mailbox.
+	CopyAccountID string `json:"copyAccountId"`
 }
+
+// ErrInvalidCopyAccount means the copy mailbox is not another IMAP mailbox
+// of the same user.
+var ErrInvalidCopyAccount = errors.New("copyAccountId must name another IMAP mailbox of yours")
 
 // Target is a copy target by key: KeyPaperless or the ID of a KontorTarget.
 type Target struct{ Key, Label, Folder string }
@@ -72,6 +81,13 @@ func (c *TriageConfig) Validate() error {
 	c.PaperlessFolder = strings.TrimSpace(c.PaperlessFolder)
 	c.TrashFolder = strings.TrimSpace(c.TrashFolder)
 	c.ArchivePattern = strings.TrimSpace(c.ArchivePattern)
+	if c.CopyAccountID = strings.TrimSpace(c.CopyAccountID); c.CopyAccountID != "" {
+		id, err := uuid.Parse(c.CopyAccountID)
+		if err != nil {
+			return errors.New("copyAccountId must be a mailbox ID")
+		}
+		c.CopyAccountID = id.String()
+	}
 	if err := validTriageFolder("paperlessFolder", c.PaperlessFolder); err != nil {
 		return err
 	}

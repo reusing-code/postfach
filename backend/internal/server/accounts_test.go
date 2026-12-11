@@ -503,3 +503,68 @@ func TestAccountTriageSettings(t *testing.T) {
 		t.Errorf("import account has triage: %s", rec.Body)
 	}
 }
+
+func TestAccountCopyAccount(t *testing.T) {
+	srv := imapfake.New(t)
+	a := newIMAPApp(t, srv)
+	user, token := a.register(t, "max@example.com")
+	_, tokenB := a.register(t, "other@example.com")
+	src := a.createAccount(t, token, accountBody(srv, "Gmail", imapfake.DefaultPassword, ""))
+	dst := a.createAccount(t, token, accountBody(srv, "Plain", imapfake.DefaultPassword, ""))
+	foreign := a.createAccount(t, tokenB, accountBody(srv, "Foreign", imapfake.DefaultPassword, ""))
+	imported := insertImportAccount(t, a, user.ID, "Mailstore")
+
+	withCopy := func(id string) string {
+		return accountBody(srv, "Gmail", imapfake.DefaultPassword, `,"triage":{"paperlessFolder":"Paperless","copyAccountId":"`+id+`"}`)
+	}
+	copyAccount := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		var acc struct {
+			Triage struct {
+				CopyAccountID string `json:"copyAccountId"`
+			} `json:"triage"`
+		}
+		decode(t, rec, &acc)
+		return acc.Triage.CopyAccountID
+	}
+
+	rec := a.request(t, http.MethodPut, "/api/v1/accounts/"+src.ID, token, withCopy(strings.ToUpper(dst.ID)))
+	expectStatus(t, rec, http.StatusOK)
+	if got := copyAccount(rec); got != dst.ID {
+		t.Errorf("copyAccountId = %q, want %q", got, dst.ID)
+	}
+
+	for name, id := range map[string]string{
+		"itself":         src.ID,
+		"another user's": foreign.ID,
+		"an import":      imported,
+		"unknown":        "6f1c2d3e-4b5a-4c6d-8e7f-8091a2b3c4d5",
+	} {
+		t.Run(name, func(t *testing.T) {
+			expectError(t, a.request(t, http.MethodPut, "/api/v1/accounts/"+src.ID, token, withCopy(id)), http.StatusBadRequest, "invalid_copy_account")
+			if id != src.ID {
+				expectError(t, a.request(t, http.MethodPost, "/api/v1/accounts", token, withCopy(id)), http.StatusBadRequest, "invalid_copy_account")
+			}
+		})
+	}
+	rec = a.request(t, http.MethodPost, "/api/v1/accounts", token, withCopy(src.ID))
+	expectStatus(t, rec, http.StatusCreated)
+	if got := copyAccount(rec); got != src.ID {
+		t.Errorf("created with copyAccountId %q", got)
+	}
+	expectError(t, a.request(t, http.MethodPut, "/api/v1/accounts/"+src.ID, token, withCopy("not-a-uuid")), http.StatusBadRequest, "invalid_input")
+
+	// A deleted copy mailbox stays in the settings and does not block other
+	// edits; the triage reports its targets as removed.
+	expectStatus(t, a.request(t, http.MethodDelete, "/api/v1/accounts/"+dst.ID, token, ""), http.StatusNoContent)
+	rec = a.request(t, http.MethodPut, "/api/v1/accounts/"+src.ID, token, withCopy(dst.ID))
+	expectStatus(t, rec, http.StatusOK)
+	if got := copyAccount(rec); got != dst.ID {
+		t.Errorf("copyAccountId after the delete = %q", got)
+	}
+	rec = a.request(t, http.MethodPut, "/api/v1/accounts/"+src.ID, token, withCopy(""))
+	expectStatus(t, rec, http.StatusOK)
+	if got := copyAccount(rec); got != "" {
+		t.Errorf("cleared copyAccountId = %q", got)
+	}
+}
