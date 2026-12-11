@@ -113,6 +113,8 @@ Gmail is an ordinary IMAP mailbox with an app password:
 
 Gmail shows labels as folders. System folders sit under `[Gmail]` and are named in the account's language, e.g. `[Gmail]/Sent Mail` or `[Gmail]/Gesendet`, `[Gmail]/All Mail` or `[Gmail]/Alle Nachrichten`; **Load folders** shows the real names. A message with several labels appears in several folders, and `[Gmail]/All Mail` contains every message: Postfach stores each message once anyway and records every label it was seen under, so selecting `All Mail` together with labels costs only download time. Gmail limits how much a client may download per day; a very large first backup may stop with errors and simply continues with the next run.
 
+Inbox triage works on Gmail with a few differences; see [Triage on Gmail](#triage-on-gmail).
+
 If Google ever stops accepting app passwords, Postfach would need OAuth sign-in, which it does not have yet.
 
 ## Backups
@@ -141,11 +143,22 @@ For a mailbox, **Triage** reads the next 200 mails of the live inbox and shows a
 - **Delete means Trash:** a mail you delete is moved to the Trash folder, not removed. Emptying Trash is up to you. On a server without `MOVE`, if the flag or expunge step of the fallback fails (or the connection drops there), the mail sits in the destination folder and the original may still be in the inbox, flagged `\Deleted` or not: Postfach reports it as failed (`expunge_failed`), remembers it, and a repeat neither copies it again nor removes anything; remove or restore the original in your mail client. Nothing is lost.
 - **Per mail, independent:** a mail that changed since the proposal (the inbox was renumbered, the mail was moved or deleted, or someone flagged it `\Deleted`) is skipped as stale; a refused copy leaves that mail where it is; a dropped connection stops the apply and reports the remaining mails as not applied. Applying the same batch twice copies nothing twice (neither to the target folders nor to archive or Trash), with one exception: if the connection drops during the very command that copies a mail, the server may have executed it without Postfach knowing, so check the folder before repeating. The copy bookkeeping is per target, not per folder: changing the folder of an existing target does not re-copy mail already copied to it, and a changed target keeps its old record (remove the target and add a new one to start over). Large batches run in chunks of 100 mails; when the server stops, an apply ends at a chunk boundary and the run log shows exactly what was done.
 - **Run log:** every apply is recorded (newest 100 per mailbox) with counts per action and result: identifiers and codes only, never subjects, addresses, folder names or content.
-- **Gmail is untested:** triage is plain IMAP; Gmail's labels, `[Gmail]/Trash` and `[Gmail]/All Mail` are not handled specially and the behaviour is unverified.
+- **Gmail:** works, but copies are labels there; see [Triage on Gmail](#triage-on-gmail).
 - **The archive is never touched:** triage does not read or change Postfach's archive. Mail an earlier backup already stored stays archived.
 - **While it runs,** the mailbox is reserved: a backup cannot start and the mailbox cannot be deleted, and the mailbox shows as queued in the list.
 - **Rules:** per mailbox, a rule maps a sender address or domain (subdomains included), optionally with a text the subject must contain, to copies and an action. A mail a rule matches gets the rule's proposal; its body is not read and it is not sent to the LLM. When several rules match, the most specific wins (address before domain, longer domain before shorter, with subject before without, then the newest). Rules store sender addresses and subject texts in the database; they never appear in logs or metrics and are deleted with the mailbox.
 - If the LLM does not answer, the mails are shown unchanged (keep) with a notice; nothing is applied.
+
+### Triage on Gmail
+
+Gmail shows labels as folders, so the same triage actions mean something slightly different there. Postfach recognises Gmail by its `X-GM-EXT-1` capability and says so on the triage page. What each action does was checked against a real Gmail account (`imapx/gmail_probe_test.go`, see [development](development.md#tests)):
+
+- **Copy = label:** copying a mail to the paperless or a Kontor folder adds that label to the same mail; it stays in the inbox and in `All Mail`.
+- **Archive = Gmail's archive plus a label:** moving to `archive/<year>` takes the mail out of the inbox and labels it `archive/<year>`; the copy labels stay, and the mail stays in `All Mail`. For Gmail's plain archive without a year label, set the archive pattern to the `All Mail` folder as **Load folders** shows it (e.g. `[Gmail]/All Mail` or `[Gmail]/Alle Nachrichten`).
+- **Trash removes every label:** the Trash folder is found by its special use (named in the account's language, e.g. `[Gmail]/Trash` or `[Gmail]/Bin`). Moving a mail there removes all its labels, the copies included, and Gmail deletes mail in Trash after 30 days. So on Gmail a mail with copies is never moved to Trash: the triage page does not offer Trash for a mail with a ticked copy, or with a copy from an earlier triage, and no copies while Trash is chosen; a rule or AI proposal of copies plus Trash is shown as archive (keep if no archive folder resolves) with the reason; an apply refuses the combination for that mail (`gmail_copy_trash`) and does nothing to it.
+- **No expunge settings involved:** Gmail supports `MOVE`, so Postfach never flags and expunges there; Gmail's IMAP settings "Auto-Expunge" and "When a message is marked as deleted and expunged" do not affect triage.
+- **`All Mail` and the backup:** Trash and Spam are not part of `All Mail`, so a backup of `All Mail` does not reach mail triage moved to Trash. Archived mail stays in `All Mail` (and in its archive label), so it is backed up either way. The warning about the Trash folder in the backup still applies, e.g. when `[Gmail]` is selected with "Include subfolders".
+- **Paperless and Kontor reading the copy label:** their copy is the same mail as the archived one. When they are done with a mail, they should remove it from their folder by flagging it `\Deleted` and expunging it (Gmail then only removes that label; the archived mail stays) or leave it there. A consumer that moves the mail from its folder to Trash trashes the archived mail too.
 
 ## Importing a Mailstore Home archive
 

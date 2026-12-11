@@ -311,6 +311,7 @@
     "cannotApply": "This server supports neither MOVE nor UIDPLUS, so Postfach cannot move mail safely. The proposals are suggestions only.",
     "trashInBackup": "The Trash folder is part of this mailbox's backup (directly or through a parent with \"Include subfolders\"). Mail you delete would still reach the archive. Remove the Trash folder from the backup folders.",
     "noTrash": "No Trash folder is known for this mailbox, so deleting is not offered. Set one in the mailbox settings.",
+    "gmail": "This is a Gmail mailbox: a copy is a label on the same mail, and moving a mail to Trash removes all its labels, including the copies. A mail with copies (now or from an earlier triage) therefore cannot be moved to Trash; archive it instead. Gmail empties Trash after 30 days.",
     "empty": "The inbox is empty.",
     "selected": "{{count}} of {{total}} mails selected for a change",
     "selectAll": "Select all",
@@ -336,7 +337,8 @@
       "keep": "Keep in inbox",
       "archive": "Move to archive",
       "archiveTo": "Move to {{folder}}",
-      "trash": "Move to Trash"
+      "trash": "Move to Trash",
+      "trashNotWithCopies": "Move to Trash (not with copies on Gmail)"
     },
     "reason": {
       "spam": "spam",
@@ -352,7 +354,8 @@
       "archive_unavailable": "archive folder unavailable",
       "rule": "your rule",
       "trash_unavailable": "rule says Trash, but no Trash folder is known",
-      "no_rule": "no rule matched"
+      "no_rule": "no rule matched",
+      "gmail_copy_trash": "copies and Trash do not mix on Gmail; archived instead"
     },
     "preview": {
       "title": "Change your mailbox?",
@@ -400,7 +403,8 @@
       "move_failed": "the server refused the move",
       "expunge_failed": "copied, but the original could not be removed",
       "connection_lost": "the connection was lost",
-      "shutting_down": "the server was stopping"
+      "shutting_down": "the server was stopping",
+      "gmail_copy_trash": "on Gmail, Trash would also remove the copies"
     },
     "makeRule": "Make this a rule",
     "makeRuleFor": "Make a rule for {{sender}}: {{subject}}",
@@ -460,7 +464,8 @@
       "enabledFor": "Rule enabled: {{match}}",
       "editFor": "Edit the rule for {{match}}",
       "deleteFor": "Delete the rule for {{match}}",
-      "deleteConfirm": "Delete the rule for {{sender}}? It no longer proposes anything from the next analysis on."
+      "deleteConfirm": "Delete the rule for {{sender}}? It no longer proposes anything from the next analysis on.",
+      "gmailCopyTrash": "On Gmail, Trash would also remove the copies: mails this rule matches are proposed for the archive instead."
     },
     "introRules": "Triage works on the live inbox of the mailbox, independent of Postfach's archive, and never touches the archive. Your rules propose copies to your paperless and Kontor folders and keeping, filing away or deleting each mail they match; the other mails stay in the inbox. Deleting always means moving to Trash. Nothing changes until you confirm a batch. Run it before a backup, so what you trash never reaches the archive.",
     "analyzingRules": "Reading the inbox and applying your rules."

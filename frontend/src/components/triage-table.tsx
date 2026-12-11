@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatShortDate } from "@/lib/format"
+import { trashBlocked } from "@/types/triage"
 import type { Disposition, TriageRow, TriageTarget } from "@/types/triage"
 
 const selectClass =
@@ -15,6 +16,8 @@ interface TriageTableProps {
   rows: TriageRow[]
   targets: TriageTarget[]
   trashFolder: string | null
+  // Gmail: no copies together with Trash (see trashBlocked).
+  gmail: boolean
   onChange: (uid: number, patch: Partial<TriageRow>) => void
   // Opens the rule dialog prefilled from the mail and the current choice.
   onMakeRule?: (row: TriageRow) => void
@@ -60,7 +63,7 @@ function SubjectView({ row }: { row: TriageRow }) {
   )
 }
 
-function TargetsView({ row, targets, onChange, disabled }: Controls) {
+function TargetsView({ row, targets, gmail, onChange, disabled }: Controls) {
   const { t } = useTranslation()
   if (targets.length === 0) return <span className="text-sm text-muted-foreground">–</span>
   return (
@@ -71,7 +74,7 @@ function TargetsView({ row, targets, onChange, disabled }: Controls) {
           <label key={target.key} className="flex items-center gap-2 text-sm">
             <Checkbox
               checked={checked}
-              disabled={disabled}
+              disabled={disabled || (gmail && row.disposition === "trash")}
               aria-label={t("triage.copyTo", { label: target.label, subject: row.item.subject })}
               onCheckedChange={(next) => {
                 const copyTo = next === true ? [...row.copyTo, target.key] : row.copyTo.filter((k) => k !== target.key)
@@ -86,9 +89,10 @@ function TargetsView({ row, targets, onChange, disabled }: Controls) {
   )
 }
 
-function DispositionSelect({ row, trashFolder, onChange, disabled }: Controls) {
+function DispositionSelect({ row, trashFolder, gmail, onChange, disabled }: Controls) {
   const { t } = useTranslation()
   const { item } = row
+  const blocked = trashBlocked(row, gmail)
   return (
     <select
       className={selectClass}
@@ -101,8 +105,8 @@ function DispositionSelect({ row, trashFolder, onChange, disabled }: Controls) {
       <option value="archive" disabled={!item.archiveFolder}>
         {item.archiveFolder ? t("triage.disposition.archiveTo", { folder: item.archiveFolder }) : t("triage.disposition.archive")}
       </option>
-      <option value="trash" disabled={trashFolder === null}>
-        {t("triage.disposition.trash")}
+      <option value="trash" disabled={trashFolder === null || blocked}>
+        {blocked && trashFolder !== null ? t("triage.disposition.trashNotWithCopies") : t("triage.disposition.trash")}
       </option>
     </select>
   )

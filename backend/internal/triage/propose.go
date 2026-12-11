@@ -211,6 +211,7 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 	p := Proposal{
 		UIDValidity:  in.validity,
 		CanApply:     in.caps.Move || in.caps.UIDPlus,
+		Gmail:        in.caps.Gmail,
 		Targets:      make([]TargetInfo, len(targets)),
 		Items:        []Item{},
 		Destinations: []Destination{},
@@ -258,7 +259,7 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 
 	archives := map[string]bool{}
 	for _, m := range in.msgs {
-		item := s.buildItem(m, run.decisions[m.UID], copied[m.UID], cfg, delimiter)
+		item := s.buildItem(m, run.decisions[m.UID], copied[m.UID], cfg, delimiter, in.caps.Gmail)
 		if item.ArchiveFolder != "" {
 			archives[item.ArchiveFolder] = true
 		}
@@ -418,8 +419,9 @@ func llmErrorCode(err error) string {
 
 // buildItem turns a decision into the proposal item. Targets already copied
 // in an earlier run are not offered again; an archive disposition whose
-// folder cannot be resolved falls back to keep.
-func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bool, cfg accounts.TriageConfig, delimiter string) Item {
+// folder cannot be resolved falls back to keep. On Gmail, trash of a mail
+// with copies (now or from an earlier run) becomes archive, else keep.
+func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bool, cfg accounts.TriageConfig, delimiter string, gmail bool) Item {
 	if d.disposition == "" {
 		d = decision{disposition: DispKeep, reason: ReasonLLMFailed, source: SourceLLM}
 	}
@@ -432,6 +434,7 @@ func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bo
 		HasAttachments: len(m.Attachments) > 0,
 		Attachments:    m.Attachments,
 		CopyTo:         []string{},
+		CopiedBefore:   len(done) > 0,
 		Disposition:    d.disposition,
 		Reason:         d.reason,
 		Source:         d.source,
@@ -453,6 +456,12 @@ func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bo
 		item.ArchiveFolder = folder
 	case item.Disposition == DispArchive:
 		item.Disposition, item.Reason = DispKeep, ReasonArchiveUnavailable
+	}
+	if gmail && item.Disposition == DispTrash && (len(item.CopyTo) > 0 || len(done) > 0) {
+		item.Disposition, item.Reason = DispKeep, ReasonGmailCopyTrash
+		if item.ArchiveFolder != "" {
+			item.Disposition = DispArchive
+		}
 	}
 	return item
 }

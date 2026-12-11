@@ -146,6 +146,12 @@ export function TriagePage({ accountId }: { accountId: string }) {
           {t("triage.trashInBackup")}
         </p>
       )}
+      {view?.gmail && (
+        <p role="note" className="flex items-start gap-2 text-sm text-muted-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          {t("triage.gmail")}
+        </p>
+      )}
       {view && view.trashFolder === null && (
         <p role="note" className="flex items-start gap-2 text-sm text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -181,6 +187,7 @@ export function TriagePage({ accountId }: { accountId: string }) {
             rows={rows}
             targets={view.targets}
             trashFolder={view.trashFolder}
+            gmail={view.gmail}
             onChange={change}
             onMakeRule={(row) => setRuleDraft(ruleFromRow(row))}
             disabled={busy}
@@ -215,6 +222,7 @@ export function TriagePage({ accountId }: { accountId: string }) {
           open={ruleDraft !== null}
           onOpenChange={(open) => { if (!open) setRuleDraft(null) }}
           targets={view.targets}
+          gmail={view.gmail}
           initial={ruleDraft}
           onSubmit={saveRule}
         />

@@ -26,6 +26,8 @@ export interface TriageItem {
   hasAttachments: boolean
   attachments: { name: string; contentType: string }[]
   copyTo: string[]
+  // An earlier apply copied the mail to a target (not offered in copyTo again).
+  copiedBefore: boolean
   disposition: Disposition
   // Where the mail would go when archived; empty when that cannot be resolved.
   archiveFolder: string
@@ -38,6 +40,9 @@ export interface TriageItem {
 export interface Proposal {
   uidValidity: number
   canApply: boolean
+  // Gmail (X-GM-EXT-1): a copy is a label of the same mail, and Trash removes
+  // every label, so a mail with copies is never moved to Trash.
+  gmail: boolean
   llmError?: "llm_failed" | "llm_timeout"
   targets: TriageTarget[]
   trashFolder: string | null
@@ -102,6 +107,12 @@ export interface TriageRow {
 // or a disposition other than keep.
 export function hasChange(row: TriageRow): boolean {
   return row.copyTo.length > 0 || row.disposition !== "keep"
+}
+
+// On Gmail, Trash would also remove the mail's copies (labels): it is not
+// offered for a mail with copies, now or from an earlier apply.
+export function trashBlocked(row: TriageRow, gmail: boolean): boolean {
+  return gmail && (row.copyTo.length > 0 || row.item.copiedBefore)
 }
 
 export function toRow(item: TriageItem): TriageRow {

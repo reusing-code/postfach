@@ -56,6 +56,10 @@ const (
 	ReasonTrashUnavailable = "trash_unavailable"
 	// ReasonNoRule: no rule matched and no LLM is configured.
 	ReasonNoRule = "no_rule"
+	// ReasonGmailCopyTrash: on Gmail a copy is a label of the same message,
+	// and Trash removes every label, so trash with copies became archive
+	// (keep when no archive folder resolves).
+	ReasonGmailCopyTrash = "gmail_copy_trash"
 )
 
 // Sources of a proposal item.
@@ -100,16 +104,20 @@ type Item struct {
 	HasAttachments bool                   `json:"hasAttachments"`
 	Attachments    []imapx.AttachmentInfo `json:"attachments"`
 	CopyTo         []string               `json:"copyTo"`
-	Disposition    string                 `json:"disposition"`
-	ArchiveFolder  string                 `json:"archiveFolder"`
-	Reason         string                 `json:"reason"`
-	Source         string                 `json:"source"`
-	RuleID         string                 `json:"ruleId,omitempty"`
+	// CopiedBefore: an earlier apply copied the mail to a target (those
+	// targets are not in CopyTo again).
+	CopiedBefore  bool   `json:"copiedBefore"`
+	Disposition   string `json:"disposition"`
+	ArchiveFolder string `json:"archiveFolder"`
+	Reason        string `json:"reason"`
+	Source        string `json:"source"`
+	RuleID        string `json:"ruleId,omitempty"`
 }
 
 type Proposal struct {
 	UIDValidity   uint32        `json:"uidValidity"`
 	CanApply      bool          `json:"canApply"`
+	Gmail         bool          `json:"gmail"`
 	LLMError      string        `json:"llmError,omitempty"`
 	Targets       []TargetInfo  `json:"targets"`
 	TrashFolder   *string       `json:"trashFolder"`

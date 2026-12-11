@@ -11,7 +11,9 @@ const account: Account = {
   username: "max@example.com", hasPassword: true, folders: [], createdAt: "", updatedAt: "", lastRun: null,
 }
 
-const base = { hasAttachments: false, attachments: [], date: "2025-06-02T10:00:00Z", archiveFolder: "archive/2025", source: "llm" as const }
+const base = {
+  hasAttachments: false, attachments: [], date: "2025-06-02T10:00:00Z", archiveFolder: "archive/2025", source: "llm" as const, copiedBefore: false,
+}
 
 const invoice: TriageItem = {
   ...base, uid: 11, from: { name: "Bob", address: "bob@example.com" }, subject: "<b>Invoice</b> 42", hasAttachments: true,
@@ -29,7 +31,7 @@ const ruled: TriageItem = {
 }
 
 const proposal: Proposal = {
-  uidValidity: 7, canApply: true,
+  uidValidity: 7, canApply: true, gmail: false,
   targets: [{ key: "paperless", label: "Paperless", folder: "Paperless" }, { key: "abc12345", label: "Kontor", folder: "Kontor" }],
   trashFolder: "Trash", trashInBackup: false,
   destinations: [
@@ -168,6 +170,48 @@ describe("TriagePage", () => {
     await screen.findAllByText("Hello")
     expect(within(screen.getAllByLabelText("Action for: Hello")[0]).getByRole("option", { name: "Move to Trash" })).toBeDisabled()
     expect(screen.getByText(/No Trash folder is known/)).toBeInTheDocument()
+  })
+
+  it("never combines copies and Trash on Gmail", async () => {
+    const copied: TriageItem = { ...note, uid: 15, subject: "Copied before", copiedBefore: true }
+    mockApi(routes({ "POST /accounts/acc-1/triage": { ...proposal, gmail: true, items: [invoice, ad, note, copied] } }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await analyze(user)
+    expect(screen.getByText(/This is a Gmail mailbox/)).toBeInTheDocument()
+
+    const trashOf = (subject: string) => within(screen.getAllByLabelText(`Action for: ${subject}`)[0]).getByRole("option", { name: /Move to Trash/ })
+    // A copy is ticked: Trash is not offered.
+    expect(trashOf("<b>Invoice</b> 42")).toBeDisabled()
+    expect(trashOf("<b>Invoice</b> 42")).toHaveTextContent("Move to Trash (not with copies on Gmail)")
+    // Copied by an earlier apply: Trash is not offered either.
+    expect(trashOf("Copied before")).toBeDisabled()
+    // No copies: Trash is offered, and while it is chosen no copy can be ticked.
+    expect(trashOf("Hello")).toBeEnabled()
+    for (const box of screen.getAllByLabelText("Copy to Paperless: Big sale")) expect(box).toBeDisabled()
+    await user.selectOptions(screen.getAllByLabelText("Action for: Big sale")[0], "keep")
+    for (const box of screen.getAllByLabelText("Copy to Paperless: Big sale")) expect(box).toBeEnabled()
+    await user.click(screen.getAllByLabelText("Copy to Paperless: Big sale")[0])
+    expect(trashOf("Big sale")).toBeDisabled()
+  })
+
+  it("explains in the rule dialog that copies with Trash become archive on Gmail", async () => {
+    mockApi(routes({ "POST /accounts/acc-1/triage": { ...proposal, gmail: true } }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await analyze(user)
+    await user.click(screen.getAllByRole("button", { name: "Make a rule for ads@example.com: Big sale" })[0])
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).queryByText(/proposed for the archive instead/)).toBeNull()
+    await user.click(within(dialog).getByLabelText("Copy to Paperless"))
+    expect(within(dialog).getByText(/proposed for the archive instead/)).toBeInTheDocument()
+  })
+
+  it("does not restrict copies and Trash on other servers", async () => {
+    mockApi(routes({ "POST /accounts/acc-1/triage": { ...proposal, items: [invoice, ad] } }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await analyze(user)
+    expect(screen.queryByText(/This is a Gmail mailbox/)).toBeNull()
+    expect(within(screen.getAllByLabelText("Action for: <b>Invoice</b> 42")[0]).getByRole("option", { name: "Move to Trash" })).toBeEnabled()
+    for (const box of screen.getAllByLabelText("Copy to Paperless: Big sale")) expect(box).toBeEnabled()
   })
 
   it("needs the confirmation before anything is applied, then sends exactly one request", async () => {

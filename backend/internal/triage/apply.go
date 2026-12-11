@@ -148,6 +148,7 @@ type applier struct {
 	runID   string
 	states  []*itemState
 	targets map[string]accounts.Target
+	gmail   bool
 	copies  int
 	lost    string // imapx code of a lost connection
 	stopped bool
@@ -230,7 +231,7 @@ func (s *Service) Apply(ctx context.Context, userID, accountID string, items []A
 	}
 
 	cfg := *acc.Triage
-	a := &applier{s: s, bg: bg, sess: sess, imapCtx: ctx, dbCtx: dbCtx, targets: map[string]accounts.Target{}}
+	a := &applier{s: s, bg: bg, sess: sess, imapCtx: ctx, dbCtx: dbCtx, targets: map[string]accounts.Target{}, gmail: caps.Gmail}
 	for _, t := range cfg.Targets() {
 		a.targets[t.Key] = t
 	}
@@ -299,7 +300,8 @@ func (s *Service) Apply(ctx context.Context, userID, accountID string, items []A
 }
 
 // evaluate re-validates one item against the live mailbox; the client's
-// word is never trusted for the archive folder.
+// word is never trusted for the archive folder, nor for trash with copies on
+// Gmail.
 func (a *applier) evaluate(it ApplyItem, validity uint32, byUID map[uint32]imapx.InboxMessage, done map[string]bool, moved bool, cfg accounts.TriageConfig, delimiter, trash string) *itemState {
 	st := &itemState{item: it}
 	m, present := byUID[it.UID]
@@ -339,6 +341,12 @@ func (a *applier) evaluate(it ApplyItem, validity uint32, byUID map[uint32]imapx
 	case DispTrash:
 		if trash == "" {
 			st.finish(ResultFailed, "trash_unknown")
+			return st
+		}
+		// On Gmail a copy is a label of this very message, and Trash
+		// removes every label: the copy would be gone.
+		if a.gmail && (len(it.CopyTo) > 0 || len(done) > 0) {
+			st.finish(ResultFailed, "gmail_copy_trash")
 			return st
 		}
 		st.dest = trash

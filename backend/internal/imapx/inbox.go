@@ -13,13 +13,18 @@ import (
 // metaChunk is the most UIDs one metadata or excerpt FETCH names.
 const metaChunk = 50
 
-// Caps are the server capabilities triage depends on.
-type Caps struct{ Move, UIDPlus bool }
+// CapGmail is Gmail's extension capability; it marks a server where folders
+// are labels of one message.
+const CapGmail imap.Cap = "X-GM-EXT-1"
 
-// Caps reports MOVE and UIDPLUS. It may issue CAPABILITY once.
+// Caps are the server capabilities triage depends on. Gmail is a server
+// with X-GM-EXT-1.
+type Caps struct{ Move, UIDPlus, Gmail bool }
+
+// Caps reports MOVE, UIDPLUS and X-GM-EXT-1. It may issue CAPABILITY once.
 func (s *Session) Caps() Caps {
 	caps := s.client.Caps()
-	return Caps{Move: caps.Has(imap.CapMove), UIDPlus: caps.Has(imap.CapUIDPlus)}
+	return Caps{Move: caps.Has(imap.CapMove), UIDPlus: caps.Has(imap.CapUIDPlus), Gmail: caps.Has(CapGmail)}
 }
 
 // Address is a sender; Address is lower-cased.

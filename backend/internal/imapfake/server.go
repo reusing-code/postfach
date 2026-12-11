@@ -67,6 +67,14 @@ func WithListStatus() Option { return func(s *Server) { s.listStatus = true } }
 // LIST always does.
 func WithSpecialUse() Option { return func(s *Server) { s.specialUse = true } }
 
+// WithCapability advertises an extra capability (e.g. X-GM-EXT-1) that the
+// fake does not implement. go-imap's server advertises only capabilities it
+// knows, so the fake inserts it into every CAPABILITY list it sends (TLS and
+// Plain modes; in StartTLS mode it is missing after STARTTLS).
+func WithCapability(c imap.Cap) Option {
+	return func(s *Server) { s.extraCaps = append(s.extraCaps, c) }
+}
+
 // WithoutMove stops the server advertising MOVE; an incoming MOVE is
 // recorded and refused.
 func WithoutMove() Option { return func(s *Server) { s.noMove = true } }
@@ -113,6 +121,7 @@ type Server struct {
 	password   string
 	listStatus bool
 	specialUse bool
+	extraCaps  []imap.Cap
 	noMove     bool
 	noUIDPlus  bool
 
@@ -181,13 +190,18 @@ func New(t testing.TB, opts ...Option) *Server {
 		caps[imap.CapListExtended] = struct{}{}
 		caps[imap.CapSpecialUse] = struct{}{}
 	}
+	for _, c := range s.extraCaps {
+		caps[c] = struct{}{}
+	}
 	options := &imapserver.Options{
 		NewSession: func(c *imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			return &session{srv: s, conn: c}, nil, nil
 		},
-		Caps:         caps,
-		Logger:       log.New(io.Discard, "", 0),
-		InsecureAuth: s.mode == Plain,
+		Caps:   caps,
+		Logger: log.New(io.Discard, "", 0),
+		// The wrapped connection of WithCapability hides *tls.Conn from the
+		// server, which would refuse LOGIN; it is still TLS underneath.
+		InsecureAuth: s.mode == Plain || len(s.extraCaps) > 0,
 		DebugWriter:  s.wire,
 	}
 	if s.mode == StartTLS {
@@ -201,6 +215,14 @@ func New(t testing.TB, opts ...Option) *Server {
 	}
 	if s.mode == TLS {
 		ln = tls.NewListener(ln, tlsConfig)
+	}
+	if len(s.extraCaps) > 0 {
+		var extra []byte
+		for _, c := range s.extraCaps {
+			extra = append(extra, ' ')
+			extra = append(extra, c...)
+		}
+		ln = &capListener{Listener: ln, extra: extra}
 	}
 	s.ln = ln
 	go func() { s.closeErr <- s.srv.Serve(ln) }()
@@ -542,4 +564,39 @@ func selfSigned() (tls.Certificate, *x509.CertPool, error) {
 	pool := x509.NewCertPool()
 	pool.AddCert(leaf)
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool, nil
+}
+
+// capListener wraps the accepted connections in capConn.
+type capListener struct {
+	net.Listener
+	extra []byte
+}
+
+func (l *capListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return capConn{Conn: c, extra: l.extra}, nil
+}
+
+// capConn appends extra to every "CAPABILITY IMAP4rev1" the server writes
+// (greeting, CAPABILITY response, LOGIN response code). The server writes
+// each response with one buffered write, so the marker is never split.
+type capConn struct {
+	net.Conn
+	extra []byte
+}
+
+var capMarker = []byte("CAPABILITY IMAP4rev1")
+
+func (c capConn) Write(b []byte) (int, error) {
+	if bytes.Contains(b, capMarker) {
+		out := bytes.ReplaceAll(b, capMarker, append(slices.Clip(capMarker), c.extra...))
+		if _, err := c.Conn.Write(out); err != nil {
+			return 0, err
+		}
+		return len(b), nil
+	}
+	return c.Conn.Write(b)
 }

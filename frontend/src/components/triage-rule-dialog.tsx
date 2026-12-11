@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { useForm, type Resolver } from "react-hook-form"
+import { useForm, useWatch, type Resolver } from "react-hook-form"
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
@@ -25,10 +25,12 @@ interface TriageRuleDialogProps {
   targets: TriageTarget[]
   initial?: RuleFormData | null
   editing?: boolean
+  // Gmail: explains that copies with Trash are proposed as archive.
+  gmail?: boolean
   onSubmit: (input: TriageRuleInput) => Promise<unknown>
 }
 
-export function TriageRuleDialog({ open, onOpenChange, targets, initial, editing, onSubmit }: TriageRuleDialogProps) {
+export function TriageRuleDialog({ open, onOpenChange, targets, initial, editing, gmail, onSubmit }: TriageRuleDialogProps) {
   const { t } = useTranslation()
   const { llm } = useCapabilities()
   const form = useForm<RuleFormData>({
@@ -43,6 +45,8 @@ export function TriageRuleDialog({ open, onOpenChange, targets, initial, editing
   }, [open, initial, targets, form])
 
   const handleSubmit = useDialogSubmit(onSubmit, onOpenChange)
+  const [copyTo, disposition] = useWatch({ control: form.control, name: ["copyTo", "disposition"] })
+  const gmailCopyTrash = gmail === true && copyTo.length > 0 && disposition === "trash"
   const translated = (message?: string) => (message ? t(message) : undefined)
 
   // Switching to a domain keeps the domain of the address typed so far.
@@ -121,6 +125,7 @@ export function TriageRuleDialog({ open, onOpenChange, targets, initial, editing
                   </select>
                 </FormControl>
                 {llm && <FormDescription>{t("triage.rules.actionHint")}</FormDescription>}
+                {gmailCopyTrash && <FormDescription>{t("triage.rules.gmailCopyTrash")}</FormDescription>}
               </FormItem>
             )} />
             <DialogFooter>

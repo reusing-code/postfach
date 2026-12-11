@@ -182,6 +182,7 @@ func TestCapsInTheThreeModes(t *testing.T) {
 		"uidplus":   {[]imapfake.Option{imapfake.WithoutMove()}, Caps{UIDPlus: true}},
 		"neither":   {[]imapfake.Option{imapfake.WithoutMove(), imapfake.WithoutUIDPlus()}, Caps{}},
 		"move only": {[]imapfake.Option{imapfake.WithoutUIDPlus()}, Caps{Move: true}},
+		"gmail":     {[]imapfake.Option{imapfake.WithCapability(CapGmail)}, Caps{Move: true, UIDPlus: true, Gmail: true}},
 	} {
 		if got := connect(t, imapfake.New(t, tc.opts...)).Caps(); got != tc.want {
 			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
