@@ -429,6 +429,70 @@ func TestCreateAndRefusedCommands(t *testing.T) {
 	}
 }
 
+func appendMsg(c *imapclient.Client, folder string, raw []byte, opts *imap.AppendOptions) (*imap.AppendData, error) {
+	cmd := c.Append(folder, int64(len(raw)), opts)
+	if _, err := cmd.Write(raw); err != nil {
+		return nil, err
+	}
+	if err := cmd.Close(); err != nil {
+		return nil, err
+	}
+	return cmd.Wait()
+}
+
+func TestAppend(t *testing.T) {
+	s := New(t)
+	s.AddFolder("Paperless", 9)
+	c := dial(t, s)
+	date := time.Date(2024, 5, 6, 7, 8, 9, 0, time.UTC)
+	raw := []byte("Subject: a\r\n\r\nbody\r\n")
+	data, err := appendMsg(c, "Paperless", raw, &imap.AppendOptions{Time: date})
+	if err != nil || data.UID != 1 || data.UIDValidity != 9 {
+		t.Fatalf("append = %+v, %v", data, err)
+	}
+	if !bytes.Equal(s.Body("Paperless", 1), raw) || !s.InternalDate("Paperless", 1).Equal(date) || len(s.Flags("Paperless", 1)) != 0 {
+		t.Errorf("stored %q at %v with %v", s.Body("Paperless", 1), s.InternalDate("Paperless", 1), s.Flags("Paperless", 1))
+	}
+	if _, err := appendMsg(c, "Paperless", raw, &imap.AppendOptions{Flags: []imap.Flag{imap.FlagSeen}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Flags("Paperless", 2), []imap.Flag{imap.FlagSeen}) {
+		t.Errorf("flags = %v", s.Flags("Paperless", 2))
+	}
+
+	var ie *imap.Error
+	if _, err := appendMsg(c, "missing", raw, nil); !errors.As(err, &ie) || ie.Code != imap.ResponseCodeTryCreate {
+		t.Errorf("append to a missing folder = %v", err)
+	}
+	s.RefuseAppend("Paperless")
+	if _, err := appendMsg(c, "Paperless", raw, nil); err == nil || len(s.UIDs("Paperless")) != 2 {
+		t.Errorf("refused append = %v, uids %v", err, s.UIDs("Paperless"))
+	}
+
+	calls := s.Calls()
+	first := calls[1]
+	if first.Verb != "APPEND" || first.Dest != "Paperless" || first.Size != int64(len(raw)) || !first.Date.Equal(date) || len(first.Flags) != 0 {
+		t.Errorf("first append call = %+v", first)
+	}
+	if !slices.Equal(calls[2].Flags, []imap.Flag{imap.FlagSeen}) {
+		t.Errorf("second append call = %+v", calls[2])
+	}
+	for i := 1; i < len(calls); i++ {
+		if calls[i].Seq <= calls[i-1].Seq {
+			t.Errorf("calls out of sequence: %+v", calls)
+		}
+	}
+}
+
+func TestCallSeqOrdersAcrossServers(t *testing.T) {
+	a, b := New(t), New(t)
+	dial(t, a)
+	dial(t, b)
+	if a.Calls()[0].Seq >= b.Calls()[0].Seq {
+		t.Errorf("seq %d (first server) >= %d (second)", a.Calls()[0].Seq, b.Calls()[0].Seq)
+	}
+}
+
 func TestEnvelopeBodyStructureAndPartialFetch(t *testing.T) {
 	s := New(t)
 	raw := "From: =?UTF-8?Q?J=C3=BCrgen?= <j@example.com>\r\nSubject: =?UTF-8?Q?Gr=C3=BC=C3=9Fe?=\r\nDate: Wed, 31 Dec 2025 23:30:00 -0500\r\n" +

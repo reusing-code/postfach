@@ -2,8 +2,9 @@
 // in-memory set of folders over implicit TLS, STARTTLS or plain TCP, records
 // the commands it receives and can inject faults. It changes messages only
 // on a read-write SELECT (COPY, MOVE, STORE, EXPUNGE, CREATE); an EXAMINEd
-// folder refuses every write. DELETE, RENAME, APPEND and SUBSCRIBE are
-// always recorded and refused.
+// folder refuses every write. APPEND adds a message to an existing folder
+// and needs no selection. DELETE, RENAME and SUBSCRIBE are always recorded
+// and refused.
 package imapfake
 
 import (
@@ -21,6 +22,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,16 +87,24 @@ func WithoutUIDPlus() Option { return func(s *Server) { s.noUIDPlus = true } }
 
 // Call is a recorded command with its arguments. Folder is the selected
 // folder (the folder to select for SELECT and EXAMINE), Dest the target of
-// COPY, MOVE and CREATE, Op the STORE operation ("+FLAGS", "+FLAGS.SILENT",
-// ...). UIDs lists the literal UIDs of a UID command.
+// COPY, MOVE, CREATE and APPEND, Op the STORE operation ("+FLAGS",
+// "+FLAGS.SILENT", ...). UIDs lists the literal UIDs of a UID command.
+// Flags are those of STORE or APPEND; Size and Date the literal size and
+// INTERNALDATE of an APPEND. Seq orders calls across all fake servers of the
+// test binary.
 type Call struct {
+	Seq    uint64
 	Verb   string
 	Folder string
 	Dest   string
 	UIDs   []uint32
 	Op     string
 	Flags  []imap.Flag
+	Size   int64
+	Date   time.Time
 }
+
+var callSeq atomic.Uint64
 
 type message struct {
 	uid          imap.UID
@@ -132,36 +142,38 @@ type Server struct {
 	wire     *boundedBuffer
 	closeErr chan error
 
-	mu          sync.Mutex
-	folders     map[string]*folder
-	commands    []string
-	calls       []Call
-	dropOn      map[string]bool
-	refuseCopy  map[string]bool
-	refuseMake  map[string]bool
-	nextValid   uint32
-	bodyFetches int
-	dropAfter   int
-	refused     map[string]map[imap.UID]bool
-	omitUID     map[string]map[imap.UID]bool
-	expunge     map[string]map[imap.UID]bool
+	mu           sync.Mutex
+	folders      map[string]*folder
+	commands     []string
+	calls        []Call
+	dropOn       map[string]bool
+	refuseCopy   map[string]bool
+	refuseMake   map[string]bool
+	refuseAppend map[string]bool
+	nextValid    uint32
+	bodyFetches  int
+	dropAfter    int
+	refused      map[string]map[imap.UID]bool
+	omitUID      map[string]map[imap.UID]bool
+	expunge      map[string]map[imap.UID]bool
 }
 
 // New starts a fake server on 127.0.0.1 and stops it when the test ends.
 func New(t testing.TB, opts ...Option) *Server {
 	t.Helper()
 	s := &Server{
-		delim:      '/',
-		user:       DefaultUser,
-		password:   DefaultPassword,
-		folders:    map[string]*folder{},
-		refused:    map[string]map[imap.UID]bool{},
-		dropOn:     map[string]bool{},
-		refuseCopy: map[string]bool{},
-		refuseMake: map[string]bool{},
-		nextValid:  1000,
-		wire:       &boundedBuffer{max: 1 << 20},
-		closeErr:   make(chan error, 1),
+		delim:        '/',
+		user:         DefaultUser,
+		password:     DefaultPassword,
+		folders:      map[string]*folder{},
+		refused:      map[string]map[imap.UID]bool{},
+		dropOn:       map[string]bool{},
+		refuseCopy:   map[string]bool{},
+		refuseMake:   map[string]bool{},
+		refuseAppend: map[string]bool{},
+		nextValid:    1000,
+		wire:         &boundedBuffer{max: 1 << 20},
+		closeErr:     make(chan error, 1),
 	}
 	for _, o := range opts {
 		o(s)
@@ -425,6 +437,7 @@ func (s *Server) record(cmd string) {
 func (s *Server) recordCall(c Call) (drop bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	c.Seq = callSeq.Add(1)
 	s.commands = append(s.commands, c.Verb)
 	s.calls = append(s.calls, c)
 	if s.dropOn[c.Verb] {
@@ -462,6 +475,26 @@ func (s *Server) RefuseCopyTo(folderName string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refuseCopy[folderName] = true
+}
+
+// RefuseAppend makes APPEND into the folder answer NO.
+func (s *Server) RefuseAppend(folderName string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuseAppend[folderName] = true
+}
+
+// InternalDate returns a message's INTERNALDATE (zero when the UID does not
+// exist).
+func (s *Server) InternalDate(folderName string, uid uint32) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.mustFolder(folderName).messages {
+		if m.uid == imap.UID(uid) {
+			return m.internalDate
+		}
+	}
+	return time.Time{}
 }
 
 // RefuseCreate makes CREATE of the name answer NO.

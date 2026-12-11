@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
@@ -502,10 +503,43 @@ func (s *session) Rename(string, string, *imap.RenameOptions) error {
 func (s *session) Subscribe(string) error   { s.srv.record("SUBSCRIBE"); return refuse() }
 func (s *session) Unsubscribe(string) error { s.srv.record("UNSUBSCRIBE"); return refuse() }
 
-func (s *session) Append(_ string, r imap.LiteralReader, _ *imap.AppendOptions) (*imap.AppendData, error) {
-	s.srv.record("APPEND")
-	io.Copy(io.Discard, r)
-	return nil, refuse()
+// Append stores the message in an existing folder with the given flags and
+// INTERNALDATE (now when absent). It needs no selected folder.
+func (s *session) Append(name string, r imap.LiteralReader, options *imap.AppendOptions) (*imap.AppendData, error) {
+	c := Call{Verb: "APPEND", Dest: name, Size: r.Size()}
+	if options != nil {
+		c.Flags, c.Date = slices.Clone(options.Flags), options.Time
+	}
+	if err := s.rec(c); err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	s.srv.mu.Lock()
+	defer s.srv.mu.Unlock()
+	f, ok := s.srv.folders[name]
+	if !ok || hasAttr(f.attrs, imap.MailboxAttrNoSelect) {
+		return nil, &imap.Error{Type: imap.StatusResponseTypeNo, Code: imap.ResponseCodeTryCreate, Text: ServerText + ": no such folder"}
+	}
+	if s.srv.refuseAppend[name] {
+		return nil, refuse()
+	}
+	date := c.Date
+	if date.IsZero() {
+		date = time.Now()
+	}
+	m := &message{uid: f.uidNext, raw: raw, size: int64(len(raw)), internalDate: date, flags: map[imap.Flag]bool{}}
+	for _, fl := range c.Flags {
+		m.flags[fl] = true
+	}
+	f.uidNext++
+	f.messages = append(f.messages, m)
+	if s.srv.noUIDPlus {
+		return &imap.AppendData{}, nil
+	}
+	return &imap.AppendData{UID: m.uid, UIDValidity: f.uidValidity}, nil
 }
 
 func (s *session) Poll(*imapserver.UpdateWriter, bool) error { return nil }
