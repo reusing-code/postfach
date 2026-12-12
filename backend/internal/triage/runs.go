@@ -49,11 +49,43 @@ type itemRow struct {
 	UID         uint32
 	Disposition string
 	Copies      []string
+	// RemoteCopies are the keys of Copies that went into the copy mailbox.
+	RemoteCopies []string
 	// Moved: the copy in the disposition folder exists but the original is
 	// still in the inbox (the flag or expunge step of the fallback failed).
 	Moved  bool
 	Result string
 	Code   string
+}
+
+// CopiedTargets are the target keys an earlier run copied a mail to. The
+// value is true for a copy into the copy mailbox, false for one in the
+// triaged mailbox itself.
+type CopiedTargets map[string]bool
+
+// Has reports whether the target was copied.
+func (c CopiedTargets) Has(key string) bool {
+	_, ok := c[key]
+	return ok
+}
+
+// InMailbox reports whether any copy is in the triaged mailbox itself (on
+// Gmail a label of the very message).
+func (c CopiedTargets) InMailbox() bool {
+	for _, remote := range c {
+		if !remote {
+			return true
+		}
+	}
+	return false
+}
+
+// add records a copy; one in the mailbox itself wins over a remote one.
+func (c CopiedTargets) add(key string, remote bool) {
+	if prev, ok := c[key]; ok {
+		remote = remote && prev
+	}
+	c[key] = remote
 }
 
 // Counts summarise a run: applied mails by disposition, copies made, and the
@@ -99,11 +131,11 @@ func (s *RunStore) AddItems(ctx context.Context, runID string, rows []itemRow) e
 			if r.Moved {
 				moved = 1
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO triage_items (run_id, uid_validity, uid, disposition, copies, moved, result, code)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			_, err := tx.ExecContext(ctx, `INSERT INTO triage_items (run_id, uid_validity, uid, disposition, copies, remote_copies, moved, result, code)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (run_id, uid_validity, uid) DO UPDATE SET disposition = excluded.disposition,
-				copies = excluded.copies, moved = excluded.moved, result = excluded.result, code = excluded.code`,
-				runID, r.UIDValidity, r.UID, r.Disposition, strings.Join(r.Copies, ","), moved, r.Result, r.Code)
+				copies = excluded.copies, remote_copies = excluded.remote_copies, moved = excluded.moved, result = excluded.result, code = excluded.code`,
+				runID, r.UIDValidity, r.UID, r.Disposition, strings.Join(r.Copies, ","), strings.Join(r.RemoteCopies, ","), moved, r.Result, r.Code)
 			if err != nil {
 				return fmt.Errorf("storing triage items: %w", err)
 			}
@@ -247,9 +279,10 @@ func (s *RunStore) Moved(ctx context.Context, accountID string, uidValidity uint
 }
 
 // Copied returns, per UID, the target keys already copied in an earlier run
-// of the mailbox (the newest KeepRuns are known).
-func (s *RunStore) Copied(ctx context.Context, accountID string, uidValidity uint32, uids []uint32) (map[uint32]map[string]bool, error) {
-	out := map[uint32]map[string]bool{}
+// of the mailbox (the newest KeepRuns are known), and whether each copy went
+// into the copy mailbox.
+func (s *RunStore) Copied(ctx context.Context, accountID string, uidValidity uint32, uids []uint32) (map[uint32]CopiedTargets, error) {
+	out := map[uint32]CopiedTargets{}
 	for chunk := range slices.Chunk(uids, 500) {
 		args := []any{accountID, uidValidity}
 		marks := make([]string, len(chunk))
@@ -257,23 +290,24 @@ func (s *RunStore) Copied(ctx context.Context, accountID string, uidValidity uin
 			marks[i] = "?"
 			args = append(args, u)
 		}
-		rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.copies FROM triage_items i JOIN triage_runs r ON r.id = i.run_id
+		rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.copies, i.remote_copies FROM triage_items i JOIN triage_runs r ON r.id = i.run_id
 			WHERE r.account_id = ? AND i.uid_validity = ? AND i.copies <> '' AND i.uid IN (`+strings.Join(marks, ",")+")", args...)
 		if err != nil {
 			return nil, fmt.Errorf("reading copied targets: %w", err)
 		}
 		for rows.Next() {
 			var uid uint32
-			var copies string
-			if err := rows.Scan(&uid, &copies); err != nil {
+			var copies, remote string
+			if err := rows.Scan(&uid, &copies, &remote); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("reading copied targets: %w", err)
 			}
 			if out[uid] == nil {
-				out[uid] = map[string]bool{}
+				out[uid] = CopiedTargets{}
 			}
+			remoteKeys := strings.Split(remote, ",")
 			for _, k := range strings.Split(copies, ",") {
-				out[uid][k] = true
+				out[uid].add(k, slices.Contains(remoteKeys, k))
 			}
 		}
 		err = rows.Err()

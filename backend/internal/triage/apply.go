@@ -118,8 +118,10 @@ type itemState struct {
 	item   ApplyItem
 	need   []string // target keys to copy in this run
 	copied []string // target keys copied in this run
+	remote []string // the keys of copied that went into the copy mailbox
 	dest   string   // folder of the disposition; "" for keep
 	moved  bool     // the disposition copy exists but the original is still in the inbox
+	date   time.Time
 	res    string
 	code   string
 }
@@ -135,19 +137,25 @@ func (st *itemState) row() itemRow {
 	if res == "" {
 		res = ResultNotApplied
 	}
-	return itemRow{UIDValidity: st.item.UIDValidity, UID: st.item.UID, Disposition: st.item.Disposition, Copies: st.copied, Moved: st.moved, Result: res, Code: st.code}
+	return itemRow{UIDValidity: st.item.UIDValidity, UID: st.item.UID, Disposition: st.item.Disposition, Copies: st.copied, RemoteCopies: st.remote, Moved: st.moved, Result: res, Code: st.code}
 }
 
 // applier carries one apply.
 type applier struct {
-	s       *Service
-	bg      context.Context
-	sess    *imapx.WriteSession
-	imapCtx context.Context
-	dbCtx   func() (context.Context, context.CancelFunc)
-	runID   string
-	states  []*itemState
-	targets map[string]accounts.Target
+	s         *Service
+	bg        context.Context
+	sess      *imapx.WriteSession
+	imapCtx   context.Context
+	dbCtx     func() (context.Context, context.CancelFunc)
+	userID    string
+	accountID string
+	runID     string
+	states    []*itemState
+	targets   map[string]accounts.Target
+	copyBox   copyMailbox
+	// target is the connection to the copy mailbox, opened when a mail
+	// needs a copy there.
+	target  *imapx.AppendSession
 	gmail   bool
 	copies  int
 	lost    string // imapx code of a lost connection
@@ -231,8 +239,17 @@ func (s *Service) Apply(ctx context.Context, userID, accountID string, items []A
 	}
 
 	cfg := *acc.Triage
-	a := &applier{s: s, bg: bg, sess: sess, imapCtx: ctx, dbCtx: dbCtx, targets: map[string]accounts.Target{}, gmail: caps.Gmail}
-	for _, t := range cfg.Targets() {
+	cctx, ccancel := dbCtx()
+	cm, err := s.copyMailboxOf(cctx, userID, accountID, cfg)
+	ccancel()
+	if err != nil {
+		s.Logger.Error("reading the copy mailbox failed", "user_id", userID, "account_id", accountID, "error", err)
+		return ApplyResult{}, err
+	}
+	a := &applier{s: s, bg: bg, sess: sess, imapCtx: ctx, dbCtx: dbCtx, userID: userID, accountID: accountID,
+		targets: map[string]accounts.Target{}, copyBox: cm, gmail: caps.Gmail}
+	defer a.closeTarget()
+	for _, t := range cm.targets {
 		a.targets[t.Key] = t
 	}
 	delimiter := delimiterOf(folders)
@@ -257,6 +274,7 @@ func (s *Service) Apply(ctx context.Context, userID, accountID string, items []A
 		a.persist(a.states)
 
 		a.createFolders(folders)
+		a.openCopyMailbox()
 		a.copyPhase()
 		a.movePhase()
 
@@ -292,7 +310,7 @@ func (s *Service) Apply(ctx context.Context, userID, accountID string, items []A
 		}
 	}
 	s.recordMetrics(a)
-	s.Logger.Info("triage applied", "user_id", userID, "account_id", accountID, "run_id", runID, "state", res.State,
+	s.Logger.Info("triage applied", "user_id", userID, "account_id", accountID, "copy_account_id", cfg.CopyAccountID, "run_id", runID, "state", res.State,
 		"archive", res.Counts.Archive, "trash", res.Counts.Trash, "keep", res.Counts.Keep, "copies", res.Counts.Copies,
 		"stale", res.Counts.Stale, "failed", res.Counts.Failed, "not_applied", res.Counts.NotApplied, "code", errorCode,
 		"duration", time.Since(start).String())
@@ -302,9 +320,10 @@ func (s *Service) Apply(ctx context.Context, userID, accountID string, items []A
 // evaluate re-validates one item against the live mailbox; the client's
 // word is never trusted for the archive folder, nor for trash with copies on
 // Gmail.
-func (a *applier) evaluate(it ApplyItem, validity uint32, byUID map[uint32]imapx.InboxMessage, done map[string]bool, moved bool, cfg accounts.TriageConfig, delimiter, trash string) *itemState {
+func (a *applier) evaluate(it ApplyItem, validity uint32, byUID map[uint32]imapx.InboxMessage, done CopiedTargets, moved bool, cfg accounts.TriageConfig, delimiter, trash string) *itemState {
 	st := &itemState{item: it}
 	m, present := byUID[it.UID]
+	st.date = m.InternalDate
 	switch {
 	case it.UIDValidity != validity:
 		st.finish(ResultStale, "uidvalidity_changed")
@@ -328,7 +347,7 @@ func (a *applier) evaluate(it ApplyItem, validity uint32, byUID map[uint32]imapx
 			st.finish(ResultFailed, "unknown_target")
 			return st
 		}
-		if !seen[k] && !done[k] {
+		if !seen[k] && !done.Has(k) {
 			st.need = append(st.need, k)
 		}
 		seen[k] = true
@@ -343,9 +362,9 @@ func (a *applier) evaluate(it ApplyItem, validity uint32, byUID map[uint32]imapx
 			st.finish(ResultFailed, "trash_unknown")
 			return st
 		}
-		// On Gmail a copy is a label of this very message, and Trash
-		// removes every label: the copy would be gone.
-		if a.gmail && (len(it.CopyTo) > 0 || len(done) > 0) {
+		// On Gmail a copy in the same mailbox is a label of this very
+		// message, and Trash removes every label: the copy would be gone.
+		if trashLosesCopies(a.gmail, a.copyBox.remote(), it.CopyTo, done) {
 			st.finish(ResultFailed, "gmail_copy_trash")
 			return st
 		}
@@ -372,9 +391,11 @@ func (a *applier) active() []*itemState {
 	return out
 }
 
-// createFolders creates each missing destination once; items that need a
-// folder that could not be created fail.
+// createFolders creates each missing destination of the triaged mailbox
+// once (the target folders too, unless they are in the copy mailbox); items
+// that need a folder that could not be created fail.
 func (a *applier) createFolders(folders []imapx.Folder) {
+	localTargets := !a.copyBox.remote()
 	existing := folderSet(folders)
 	failed := map[string]bool{}
 	tried := map[string]bool{}
@@ -397,14 +418,16 @@ func (a *applier) createFolders(folders []imapx.Folder) {
 		}
 	}
 	for _, st := range a.active() {
-		for _, k := range st.need {
-			need(a.targets[k].Folder)
+		if localTargets {
+			for _, k := range st.need {
+				need(a.targets[k].Folder)
+			}
 		}
 		need(st.dest)
 	}
 	for _, st := range a.active() {
 		for _, k := range st.need {
-			if failed[a.targets[k].Folder] {
+			if localTargets && failed[a.targets[k].Folder] {
 				st.finish(ResultFailed, "folder_create_failed")
 			}
 		}
@@ -472,15 +495,11 @@ func uidsOfStates(sts []*itemState) []uint32 {
 
 // copyPhase makes every copy before any mail is moved.
 func (a *applier) copyPhase() {
-	keys := make([]string, 0, len(a.targets))
-	for k := range a.targets {
-		keys = append(keys, k)
+	if a.copyBox.remote() {
+		a.remoteCopyPhase()
+		return
 	}
-	slices.Sort(keys)
-	if i := slices.Index(keys, accounts.KeyPaperless); i > 0 {
-		keys = slices.Insert(slices.Delete(keys, i, i+1), 0, accounts.KeyPaperless)
-	}
-	for _, key := range keys {
+	for _, key := range a.targetKeys() {
 		var group []*itemState
 		for _, st := range a.active() {
 			if slices.Contains(st.need, key) {
@@ -496,6 +515,19 @@ func (a *applier) copyPhase() {
 			a.chunkDone()
 		}
 	}
+}
+
+// targetKeys lists the target keys in copy order: paperless first.
+func (a *applier) targetKeys() []string {
+	keys := make([]string, 0, len(a.targets))
+	for k := range a.targets {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if i := slices.Index(keys, accounts.KeyPaperless); i > 0 {
+		keys = slices.Insert(slices.Delete(keys, i, i+1), 0, accounts.KeyPaperless)
+	}
+	return keys
 }
 
 func (a *applier) copyChunk(key, folder string, chunk []*itemState) {

@@ -164,6 +164,7 @@ func (s *Server) buildServices() (*services, error) {
 	svc.triage = &triage.Service{
 		Accounts: svc.accounts, Dialer: s.dialer, LLM: s.llm, Guard: triageRuns, Runs: triageRuns,
 		Rules: triage.NewRuleStore(s.db), Metrics: triage.NewMetrics(svc.registry), Logger: s.logger,
+		Blobs: blobs, MaxMessageSize: s.cfg.MaxMessageSize,
 	}
 	engine := backup.NewEngine(backup.EngineConfig{
 		DB: s.db, Dialer: s.dialer, Accounts: svc.accounts, Blobs: blobs, Runs: svc.runs,

@@ -73,6 +73,47 @@ func TestTriageApplyFlowRunsAndMetrics(t *testing.T) {
 	}
 }
 
+// The copy targets live in a second, disabled mailbox: the apply stages the
+// mail and appends it there over its own connection.
+func TestTriageApplyIntoACopyMailbox(t *testing.T) {
+	srv := imapfake.New(t)
+	raw := []byte("From: a@example.com\r\nSubject: x\r\nDate: Mon, 02 Jun 2025 10:00:00 +0000\r\n\r\nbody")
+	date := time.Date(2025, 6, 2, 10, 0, 0, 0, time.UTC)
+	srv.Append("INBOX", raw, date)
+	dst := imapfake.New(t, imapfake.WithMode(imapfake.Plain))
+	a := triageApp(t, srv, llmtest.New())
+	_, token := a.register(t, "max@example.com")
+	copies := a.createAccount(t, token, accountBody(dst, "Copies", imapfake.DefaultPassword, `,"security":"none","enabled":false`))
+	acc := a.createAccount(t, token, accountBody(srv, "Mail", imapfake.DefaultPassword,
+		`,"triage":{"paperlessFolder":"Paperless","copyAccountId":"`+copies.ID+`"}`))
+
+	rec := a.request(t, http.MethodPost, "/api/v1/accounts/"+acc.ID+"/triage", token, "")
+	expectStatus(t, rec, http.StatusOK)
+	var p triage.Proposal
+	decode(t, rec, &p)
+	if p.CopyAccount == nil || p.CopyAccount.ID != copies.ID || len(p.Targets) != 1 {
+		t.Fatalf("proposal copy account %+v targets %+v", p.CopyAccount, p.Targets)
+	}
+
+	rec = a.request(t, http.MethodPost, applyPath(acc.ID), token, applyBody(archiveItem))
+	expectStatus(t, rec, http.StatusOK)
+	var res triage.ApplyResult
+	decode(t, rec, &res)
+	if res.State != "succeeded" || res.Counts.Archive != 1 || res.Counts.Copies != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	if got := dst.UIDs("Paperless"); len(got) != 1 || string(dst.Body("Paperless", got[0])) != string(raw) ||
+		!dst.InternalDate("Paperless", got[0]).Equal(date) || len(dst.Flags("Paperless", got[0])) != 0 {
+		t.Errorf("copy mailbox Paperless = %v", got)
+	}
+	if srv.HasFolder("Paperless") || len(srv.UIDs("INBOX")) != 0 {
+		t.Errorf("triaged mailbox: Paperless %v inbox %v", srv.HasFolder("Paperless"), srv.UIDs("INBOX"))
+	}
+	if n := a.count(t, "SELECT count(*) FROM triage_items WHERE remote_copies = 'paperless'"); n != 1 {
+		t.Errorf("remote copies logged: %d", n)
+	}
+}
+
 func TestTriageApplyErrors(t *testing.T) {
 	srv := imapfake.New(t)
 	srv.Append("INBOX", []byte("Subject: x\r\n\r\nbody"), time.Now())

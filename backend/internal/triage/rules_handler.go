@@ -23,8 +23,17 @@ func (s *Service) ruleAccount(ctx context.Context, userID, accountID string) (ac
 	return acc, nil
 }
 
-func checkTargets(cfg accounts.TriageConfig, keys []string) error {
-	targets := cfg.Targets()
+// checkTargets accepts the keys of usable targets only; with a copy mailbox
+// that is gone there are none.
+func (s *Service) checkTargets(ctx context.Context, userID string, acc accounts.Account, keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	cm, err := s.copyMailboxOf(ctx, userID, acc.ID, *acc.Triage)
+	if err != nil {
+		return err
+	}
+	targets := cm.targets
 	for _, k := range keys {
 		if !slices.ContainsFunc(targets, func(t accounts.Target) bool { return t.Key == k }) {
 			return ErrUnknownTarget
@@ -47,7 +56,7 @@ func (s *Service) CreateRule(ctx context.Context, userID, accountID string, in R
 	if err != nil {
 		return Rule{}, err
 	}
-	if err := checkTargets(*acc.Triage, in.CopyTo); err != nil {
+	if err := s.checkTargets(ctx, userID, acc, in.CopyTo); err != nil {
 		return Rule{}, err
 	}
 	return s.Rules.Create(ctx, userID, accountID, in, s.now())
@@ -58,7 +67,7 @@ func (s *Service) UpdateRule(ctx context.Context, userID, accountID, ruleID stri
 	if err != nil {
 		return Rule{}, err
 	}
-	if err := checkTargets(*acc.Triage, in.CopyTo); err != nil {
+	if err := s.checkTargets(ctx, userID, acc, in.CopyTo); err != nil {
 		return Rule{}, err
 	}
 	return s.Rules.Update(ctx, userID, accountID, ruleID, in, s.now())

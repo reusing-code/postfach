@@ -547,16 +547,16 @@ func TestCopyTargetsAreMappedAndDeduplicated(t *testing.T) {
 	}
 }
 
-type fakeGuard struct{ done map[uint32]map[string]bool }
+type fakeGuard struct{ done map[uint32]CopiedTargets }
 
-func (g fakeGuard) Copied(context.Context, string, uint32, []uint32) (map[uint32]map[string]bool, error) {
+func (g fakeGuard) Copied(context.Context, string, uint32, []uint32) (map[uint32]CopiedTargets, error) {
 	return g.done, nil
 }
 
 func TestAlreadyCopiedTargetsAreNotOfferedAgain(t *testing.T) {
 	e := newEnv(t, nil)
 	e.addMails(2)
-	e.svc.Guard = fakeGuard{done: map[uint32]map[string]bool{1: {"paperless": true}}}
+	e.svc.Guard = fakeGuard{done: map[uint32]CopiedTargets{1: {"paperless": false}}}
 	e.answer(always(DispKeep, "paperless"))
 	p := e.propose(0)
 	if len(p.Items[0].CopyTo) != 0 || !slices.Equal(p.Items[1].CopyTo, []string{"paperless"}) {

@@ -91,9 +91,12 @@ type TargetInfo struct {
 	Folder string `json:"folder"`
 }
 
+// Destination is a folder an apply may write to. Remote: a target folder of
+// the copy mailbox, created there if missing (Exists is then always false).
 type Destination struct {
 	Folder string `json:"folder"`
 	Exists bool   `json:"exists"`
+	Remote bool   `json:"remote"`
 }
 
 type Item struct {
@@ -106,24 +109,32 @@ type Item struct {
 	CopyTo         []string               `json:"copyTo"`
 	// CopiedBefore: an earlier apply copied the mail to a target (those
 	// targets are not in CopyTo again).
-	CopiedBefore  bool   `json:"copiedBefore"`
-	Disposition   string `json:"disposition"`
-	ArchiveFolder string `json:"archiveFolder"`
-	Reason        string `json:"reason"`
-	Source        string `json:"source"`
-	RuleID        string `json:"ruleId,omitempty"`
+	CopiedBefore bool `json:"copiedBefore"`
+	// CopiedInMailbox: one of those earlier copies is in this mailbox (not
+	// the copy mailbox); on Gmail it is a label that Trash would remove.
+	CopiedInMailbox bool   `json:"copiedInMailbox"`
+	Disposition     string `json:"disposition"`
+	ArchiveFolder   string `json:"archiveFolder"`
+	Reason          string `json:"reason"`
+	Source          string `json:"source"`
+	RuleID          string `json:"ruleId,omitempty"`
 }
 
 type Proposal struct {
-	UIDValidity   uint32        `json:"uidValidity"`
-	CanApply      bool          `json:"canApply"`
-	Gmail         bool          `json:"gmail"`
-	LLMError      string        `json:"llmError,omitempty"`
-	Targets       []TargetInfo  `json:"targets"`
-	TrashFolder   *string       `json:"trashFolder"`
-	TrashInBackup bool          `json:"trashInBackup"`
-	Destinations  []Destination `json:"destinations"`
-	Items         []Item        `json:"items"`
-	HasMore       bool          `json:"hasMore"`
-	NextAfterUID  uint32        `json:"nextAfterUid"`
+	UIDValidity uint32 `json:"uidValidity"`
+	CanApply    bool   `json:"canApply"`
+	Gmail       bool   `json:"gmail"`
+	// CopyAccount is the copy mailbox that holds the targets (nil: this
+	// mailbox). CopyAccountMissing: the configured copy mailbox is gone, so
+	// no targets are offered.
+	CopyAccount        *CopyAccountInfo `json:"copyAccount"`
+	CopyAccountMissing bool             `json:"copyAccountMissing"`
+	LLMError           string           `json:"llmError,omitempty"`
+	Targets            []TargetInfo     `json:"targets"`
+	TrashFolder        *string          `json:"trashFolder"`
+	TrashInBackup      bool             `json:"trashInBackup"`
+	Destinations       []Destination    `json:"destinations"`
+	Items              []Item           `json:"items"`
+	HasMore            bool             `json:"hasMore"`
+	NextAfterUID       uint32           `json:"nextAfterUid"`
 }

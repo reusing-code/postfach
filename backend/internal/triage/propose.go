@@ -19,12 +19,12 @@ import (
 // CopyGuard tells which targets were already copied for a mail, so a
 // repeated proposal does not offer the same copy again.
 type CopyGuard interface {
-	Copied(ctx context.Context, accountID string, uidValidity uint32, uids []uint32) (map[uint32]map[string]bool, error)
+	Copied(ctx context.Context, accountID string, uidValidity uint32, uids []uint32) (map[uint32]CopiedTargets, error)
 }
 
 type noGuard struct{}
 
-func (noGuard) Copied(context.Context, string, uint32, []uint32) (map[uint32]map[string]bool, error) {
+func (noGuard) Copied(context.Context, string, uint32, []uint32) (map[uint32]CopiedTargets, error) {
 	return nil, nil
 }
 
@@ -42,6 +42,11 @@ type Service struct {
 	Metrics *Metrics
 	Logger  *slog.Logger
 	Now     func() time.Time
+	// Blobs stages the mails copied into a copy mailbox; MaxMessageSize
+	// (MAX_MESSAGE_SIZE) is the largest one. Without Blobs a copy mailbox
+	// is unavailable.
+	Blobs          Stager
+	MaxMessageSize int64
 
 	mu  sync.Mutex
 	ctx context.Context
@@ -205,18 +210,25 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 	}
 
 	cfg := *acc.Triage
-	targets := cfg.Targets()
+	cm, err := s.copyMailboxOf(ctx, userID, accountID, cfg)
+	if err != nil {
+		s.Logger.Error("reading the copy mailbox failed", "user_id", userID, "account_id", accountID, "error", err)
+		return Proposal{}, err
+	}
+	targets := cm.targets
 	delimiter := delimiterOf(in.folders)
 	trash := resolveTrash(cfg.TrashFolder, in.folders)
 	p := Proposal{
-		UIDValidity:  in.validity,
-		CanApply:     in.caps.Move || in.caps.UIDPlus,
-		Gmail:        in.caps.Gmail,
-		Targets:      make([]TargetInfo, len(targets)),
-		Items:        []Item{},
-		Destinations: []Destination{},
-		HasMore:      in.hasMore,
-		NextAfterUID: in.nextUID,
+		UIDValidity:        in.validity,
+		CanApply:           in.caps.Move || in.caps.UIDPlus,
+		Gmail:              in.caps.Gmail,
+		CopyAccount:        cm.info(),
+		CopyAccountMissing: cm.missing,
+		Targets:            make([]TargetInfo, len(targets)),
+		Items:              []Item{},
+		Destinations:       []Destination{},
+		HasMore:            in.hasMore,
+		NextAfterUID:       in.nextUID,
 	}
 	for i, t := range targets {
 		p.Targets[i] = TargetInfo{Key: t.Key, Label: t.Label, Folder: t.Folder}
@@ -259,20 +271,20 @@ func (s *Service) Propose(ctx context.Context, userID, accountID string, afterUI
 
 	archives := map[string]bool{}
 	for _, m := range in.msgs {
-		item := s.buildItem(m, run.decisions[m.UID], copied[m.UID], cfg, delimiter, in.caps.Gmail)
+		item := s.buildItem(m, run.decisions[m.UID], copied[m.UID], cfg, targets, delimiter, in.caps.Gmail, cm.remote())
 		if item.ArchiveFolder != "" {
 			archives[item.ArchiveFolder] = true
 		}
 		p.Items = append(p.Items, item)
 	}
-	p.Destinations = destinations(in.folders, targets, trash, archives)
+	p.Destinations = destinations(in.folders, targets, cm.remote(), trash, archives)
 	if s.Rules != nil {
 		if err := s.Rules.RecordHits(ctx, accountID, hits, s.now()); err != nil {
 			s.Logger.Error("recording triage rule hits failed", "user_id", userID, "account_id", accountID, "error", err)
 		}
 	}
 
-	s.Logger.Info("triage proposed", "user_id", userID, "account_id", accountID, "mails", len(p.Items),
+	s.Logger.Info("triage proposed", "user_id", userID, "account_id", accountID, "copy_account_id", cfg.CopyAccountID, "mails", len(p.Items),
 		"rule_matched", len(in.ruled), "batches", run.batches, "llm_calls", run.calls, "llm_error", run.llmError, "duration", time.Since(start).String())
 	return p, nil
 }
@@ -420,31 +432,33 @@ func llmErrorCode(err error) string {
 // buildItem turns a decision into the proposal item. Targets already copied
 // in an earlier run are not offered again; an archive disposition whose
 // folder cannot be resolved falls back to keep. On Gmail, trash of a mail
-// with copies (now or from an earlier run) becomes archive, else keep.
-func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bool, cfg accounts.TriageConfig, delimiter string, gmail bool) Item {
+// with copies in the same mailbox (now or from an earlier run) becomes
+// archive, else keep.
+func (s *Service) buildItem(m imapx.InboxMessage, d decision, done CopiedTargets, cfg accounts.TriageConfig, targets []accounts.Target, delimiter string, gmail, remote bool) Item {
 	if d.disposition == "" {
 		d = decision{disposition: DispKeep, reason: ReasonLLMFailed, source: SourceLLM}
 	}
 	date := archive.SortDate(m.Date, m.InternalDate, s.now()).UTC()
 	item := Item{
-		UID:            m.UID,
-		From:           mailparse.Address{Name: m.From.Name, Address: m.From.Address},
-		Subject:        m.Subject,
-		Date:           date,
-		HasAttachments: len(m.Attachments) > 0,
-		Attachments:    m.Attachments,
-		CopyTo:         []string{},
-		CopiedBefore:   len(done) > 0,
-		Disposition:    d.disposition,
-		Reason:         d.reason,
-		Source:         d.source,
-		RuleID:         d.ruleID,
+		UID:             m.UID,
+		From:            mailparse.Address{Name: m.From.Name, Address: m.From.Address},
+		Subject:         m.Subject,
+		Date:            date,
+		HasAttachments:  len(m.Attachments) > 0,
+		Attachments:     m.Attachments,
+		CopyTo:          []string{},
+		CopiedBefore:    len(done) > 0,
+		CopiedInMailbox: done.InMailbox(),
+		Disposition:     d.disposition,
+		Reason:          d.reason,
+		Source:          d.source,
+		RuleID:          d.ruleID,
 	}
 	if item.Attachments == nil {
 		item.Attachments = []imapx.AttachmentInfo{}
 	}
-	for _, t := range cfg.Targets() {
-		if slices.Contains(d.copyTo, t.Key) && !done[t.Key] {
+	for _, t := range targets {
+		if slices.Contains(d.copyTo, t.Key) && !done.Has(t.Key) {
 			item.CopyTo = append(item.CopyTo, t.Key)
 		}
 	}
@@ -457,7 +471,7 @@ func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bo
 	case item.Disposition == DispArchive:
 		item.Disposition, item.Reason = DispKeep, ReasonArchiveUnavailable
 	}
-	if gmail && item.Disposition == DispTrash && (len(item.CopyTo) > 0 || len(done) > 0) {
+	if item.Disposition == DispTrash && trashLosesCopies(gmail, remote, item.CopyTo, done) {
 		item.Disposition, item.Reason = DispKeep, ReasonGmailCopyTrash
 		if item.ArchiveFolder != "" {
 			item.Disposition = DispArchive
@@ -466,31 +480,41 @@ func (s *Service) buildItem(m imapx.InboxMessage, d decision, done map[string]bo
 	return item
 }
 
-func destinations(folders []imapx.Folder, targets []accounts.Target, trash string, archives map[string]bool) []Destination {
+// trashLosesCopies reports whether moving a mail to Trash would remove its
+// copies: on Gmail a copy in the same mailbox is a label of the very
+// message, and Trash removes every label. Copies into the copy mailbox are
+// independent mails.
+func trashLosesCopies(gmail, remote bool, copyTo []string, done CopiedTargets) bool {
+	return gmail && ((len(copyTo) > 0 && !remote) || done.InMailbox())
+}
+
+// destinations lists the folders an apply may write to. Target folders of
+// a copy mailbox are marked remote; whether they exist is not known (the
+// proposal does not connect to that mailbox), the apply creates them.
+func destinations(folders []imapx.Folder, targets []accounts.Target, remote bool, trash string, archives map[string]bool) []Destination {
 	existing := folderSet(folders)
-	var names []string
-	seen := map[string]bool{}
-	add := func(name string) {
-		if name != "" && !seen[name] {
-			seen[name] = true
-			names = append(names, name)
+	out := []Destination{}
+	seen := map[Destination]bool{}
+	add := func(name string, isRemote bool) {
+		d := Destination{Folder: name, Remote: isRemote}
+		if name == "" || seen[d] {
+			return
 		}
+		seen[d] = true
+		d.Exists = !isRemote && existing[name]
+		out = append(out, d)
 	}
 	for _, t := range targets {
-		add(t.Folder)
+		add(t.Folder, remote)
 	}
-	add(trash)
+	add(trash, false)
 	archiveNames := make([]string, 0, len(archives))
 	for a := range archives {
 		archiveNames = append(archiveNames, a)
 	}
 	slices.Sort(archiveNames)
 	for _, a := range archiveNames {
-		add(a)
-	}
-	out := make([]Destination, len(names))
-	for i, n := range names {
-		out[i] = Destination{Folder: n, Exists: existing[n]}
+		add(a, false)
 	}
 	return out
 }
