@@ -16,6 +16,8 @@ export interface TriageTarget {
 export interface TriageDestination {
   folder: string
   exists: boolean
+  // A target folder in the copy mailbox: not checked, created there if missing.
+  remote?: boolean
 }
 
 export interface TriageItem {
@@ -28,6 +30,8 @@ export interface TriageItem {
   copyTo: string[]
   // An earlier apply copied the mail to a target (not offered in copyTo again).
   copiedBefore: boolean
+  // One of those earlier copies is in this mailbox, not the copy mailbox.
+  copiedInMailbox?: boolean
   disposition: Disposition
   // Where the mail would go when archived; empty when that cannot be resolved.
   archiveFolder: string
@@ -43,6 +47,11 @@ export interface Proposal {
   // Gmail (X-GM-EXT-1): a copy is a label of the same mail, and Trash removes
   // every label, so a mail with copies is never moved to Trash.
   gmail: boolean
+  // The mailbox whose folders the copy targets are (null: this mailbox).
+  // Copies there are independent mails, also on Gmail.
+  copyAccount?: { id: string; name: string } | null
+  // The configured copy mailbox no longer exists: no targets are offered.
+  copyAccountMissing?: boolean
   llmError?: "llm_failed" | "llm_timeout"
   targets: TriageTarget[]
   trashFolder: string | null
@@ -109,10 +118,11 @@ export function hasChange(row: TriageRow): boolean {
   return row.copyTo.length > 0 || row.disposition !== "keep"
 }
 
-// On Gmail, Trash would also remove the mail's copies (labels): it is not
-// offered for a mail with copies, now or from an earlier apply.
-export function trashBlocked(row: TriageRow, gmail: boolean): boolean {
-  return gmail && (row.copyTo.length > 0 || row.item.copiedBefore)
+// On Gmail, Trash would also remove the mail's copies in the same mailbox
+// (labels): it is not offered for a mail with such copies, now or from an
+// earlier apply. Copies into a copy mailbox (remote) are independent mails.
+export function trashBlocked(row: TriageRow, gmail: boolean, remote = false): boolean {
+  return gmail && ((row.copyTo.length > 0 && !remote) || (row.item.copiedInMailbox ?? row.item.copiedBefore))
 }
 
 export function toRow(item: TriageItem): TriageRow {
@@ -204,8 +214,10 @@ export function ruleFormOf(rule: TriageRule): RuleFormData {
 
 // The copy targets of a mailbox's triage settings, like the server lists
 // them: paperless first, then the Kontor targets that have a folder.
-export function targetsOf(settings?: TriageSettings): TriageTarget[] {
-  if (!settings) return []
+// With copyAccountGone (the copy mailbox of the settings no longer exists)
+// there are no targets, as on the server.
+export function targetsOf(settings?: TriageSettings, copyAccountGone = false): TriageTarget[] {
+  if (!settings || copyAccountGone) return []
   const out: TriageTarget[] = []
   if (settings.paperlessFolder) out.push({ key: "paperless", label: "Paperless", folder: settings.paperlessFolder })
   for (const k of settings.kontorFolders) {

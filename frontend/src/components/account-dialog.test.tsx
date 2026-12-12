@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { AccountDialog } from "@/components/account-dialog"
 import { apiError, mockApi } from "@/test/api-mock"
 import { renderWithProviders } from "@/test/render"
@@ -273,6 +273,47 @@ describe("AccountDialog triage settings", () => {
     await user.click(screen.getByRole("button", { name: "Save" }))
     expect(await screen.findByText("Use only {year} in braces.")).toBeInTheDocument()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it("puts the copy targets into another IMAP mailbox and loads its folders", async () => {
+    const plain: Account = { ...account, id: "acc-2", name: "Plain IMAP", host: "mail.example.org", port: 143, security: "starttls", username: "plain", enabled: false }
+    const imported: Account = { ...account, id: "acc-3", name: "Mailstore", kind: "import", host: "", port: 0, security: "", username: "" }
+    const api = mockApi({
+      "GET /capabilities": { llm: true },
+      "GET /accounts": { items: [triageAccount, plain, imported] },
+      "POST /accounts/folders": { folders: [{ name: "Scans", delimiter: "/", specialUse: [], selectable: true }] },
+    })
+    const { user, onSubmit, container } = renderDialog({ account: triageAccount })
+    const select = await screen.findByLabelText("Copy targets in")
+    await waitFor(() => expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["This mailbox", "Plain IMAP"]))
+    expect(screen.queryByRole("button", { name: "Load folders of Plain IMAP" })).toBeNull()
+
+    await user.selectOptions(select, "acc-2")
+    expect(screen.getByText(/The paperless and Kontor folders are folders of Plain IMAP/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Load folders of Plain IMAP" }))
+    await waitFor(() => expect(api.callsTo("POST", "/accounts/folders")).toHaveLength(1))
+    expect(api.callsTo("POST", "/accounts/folders")[0].body).toEqual({ accountId: "acc-2", host: "mail.example.org", port: 143, security: "starttls", username: "plain" })
+    await waitFor(() => {
+      const options = [...container.ownerDocument.querySelectorAll("datalist option")].map((o) => o.getAttribute("value"))
+      expect(options).toContain("Scans")
+    })
+    expect(screen.getByLabelText("Paperless folder").getAttribute("list")).not.toBeNull()
+    expect(screen.getByLabelText("Trash folder").getAttribute("list")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ triage: { paperlessFolder: "Paperless", copyAccountId: "acc-2" } })
+  })
+
+  it("warns when the copy mailbox no longer exists and keeps it until another is chosen", async () => {
+    mockApi({ "GET /capabilities": { llm: true }, "GET /accounts": { items: [triageAccount] } })
+    const { user, onSubmit } = renderDialog({ account: { ...triageAccount, triage: { ...triageAccount.triage!, copyAccountId: "gone-1" } } })
+    expect(await screen.findByText(/The mailbox for the copy targets no longer exists/)).toBeInTheDocument()
+    expect(screen.getByLabelText("Copy targets in")).toHaveValue("gone-1")
+    await user.selectOptions(screen.getByLabelText("Copy targets in"), "")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ triage: { copyAccountId: "" } })
   })
 
   it("suggests the loaded folders and shows the detected Trash folder", async () => {

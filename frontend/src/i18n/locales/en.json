@@ -100,7 +100,8 @@
     "connection_lost": "The connection to the server was lost.",
     "rule_exists": "A rule with this sender and subject exists already.",
     "rule_limit": "This mailbox has the maximum of 500 rules.",
-    "unknown_target": "A copy target of the rule is not configured for this mailbox."
+    "unknown_target": "A copy target of the rule is not configured for this mailbox.",
+    "invalid_copy_account": "The mailbox for the copy targets must be another IMAP mailbox of yours."
   },
   "accounts": {
     "create": "Add mailbox",
@@ -188,7 +189,14 @@
         "labelTooLong": "The label is too long (50 characters at most).",
         "tooManyTargets": "At most 10 Kontor folders.",
         "patternInvalid": "Use only {year} in braces."
-      }
+      },
+      "copyAccount": "Copy targets in",
+      "copyAccountSelf": "This mailbox",
+      "copyAccountGone": "(mailbox no longer exists)",
+      "copyAccountHint": "The paperless and Kontor folders are folders of this mailbox. Choose another mailbox of yours to copy into its folders instead (useful for Gmail, where a copy is only a label).",
+      "copyAccountHintOther": "The paperless and Kontor folders are folders of {{name}}. Triage uploads a copy of each mail there (unread, with its original date) before moving it here. {{name}} may be disabled.",
+      "copyAccountGoneHint": "The mailbox for the copy targets no longer exists. Triage offers no copies until you choose another one.",
+      "loadCopyFolders": "Load folders of {{name}}"
     }
   },
   "runs": {
@@ -364,7 +372,8 @@
       "archived": "{{count}} moved to {{folder}}",
       "trashed": "{{count}} moved to Trash ({{folder}})",
       "create": "These folders will be created:",
-      "confirm": "Apply {{count}} changes"
+      "confirm": "Apply {{count}} changes",
+      "remote": "Copies go into these folders of {{name}} (created there if missing):"
     },
     "outcome": {
       "succeeded": "Applied.",
@@ -404,7 +413,10 @@
       "expunge_failed": "copied, but the original could not be removed",
       "connection_lost": "the connection was lost",
       "shutting_down": "the server was stopping",
-      "gmail_copy_trash": "on Gmail, Trash would also remove the copies"
+      "gmail_copy_trash": "on Gmail, Trash would also remove the copies",
+      "copy_account_unavailable": "the mailbox for the copies could not be reached",
+      "too_large": "the mail is too large to copy",
+      "fetch_failed": "the server refused to send the mail for the copy"
     },
     "makeRule": "Make this a rule",
     "makeRuleFor": "Make a rule for {{sender}}: {{subject}}",
@@ -468,6 +480,8 @@
       "gmailCopyTrash": "On Gmail, Trash would also remove the copies: mails this rule matches are proposed for the archive instead."
     },
     "introRules": "Triage works on the live inbox of the mailbox, independent of Postfach's archive, and never touches the archive. Your rules propose copies to your paperless and Kontor folders and keeping, filing away or deleting each mail they match; the other mails stay in the inbox. Deleting always means moving to Trash. Nothing changes until you confirm a batch. Run it before a backup, so what you trash never reaches the archive.",
-    "analyzingRules": "Reading the inbox and applying your rules."
+    "analyzingRules": "Reading the inbox and applying your rules.",
+    "copyAccount": "Copies go to the folders of the mailbox {{name}}: each mail is uploaded there unread before it is moved here.",
+    "copyAccountMissing": "The mailbox for the copy targets no longer exists, so no copies are offered. Choose another one in the mailbox settings."
   }
 }

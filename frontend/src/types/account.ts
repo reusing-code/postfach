@@ -23,6 +23,9 @@ export interface TriageSettings {
   kontorFolders: KontorTarget[]
   archivePattern: string
   trashFolder: string
+  // Another IMAP mailbox of the user that holds the paperless and Kontor
+  // folders; "" (or missing) means this mailbox.
+  copyAccountId?: string
 }
 
 export const DEFAULT_ARCHIVE_PATTERN = "archive/{year}"
@@ -118,6 +121,7 @@ export const accountFormSchema = z.object({
       .max(255, "accounts.triage.validation.patternInvalid")
       .refine((v) => !v.replaceAll("{year}", "").match(/[{}]/), "accounts.triage.validation.patternInvalid"),
     trashFolder: z.string(),
+    copyAccountId: z.string(),
   }),
 })
 

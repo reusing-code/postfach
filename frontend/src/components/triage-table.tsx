@@ -18,6 +18,8 @@ interface TriageTableProps {
   trashFolder: string | null
   // Gmail: no copies together with Trash (see trashBlocked).
   gmail: boolean
+  // The targets are folders of a copy mailbox: their copies are independent mails.
+  remoteCopies?: boolean
   onChange: (uid: number, patch: Partial<TriageRow>) => void
   // Opens the rule dialog prefilled from the mail and the current choice.
   onMakeRule?: (row: TriageRow) => void
@@ -63,7 +65,7 @@ function SubjectView({ row }: { row: TriageRow }) {
   )
 }
 
-function TargetsView({ row, targets, gmail, onChange, disabled }: Controls) {
+function TargetsView({ row, targets, gmail, remoteCopies, onChange, disabled }: Controls) {
   const { t } = useTranslation()
   if (targets.length === 0) return <span className="text-sm text-muted-foreground">–</span>
   return (
@@ -74,7 +76,7 @@ function TargetsView({ row, targets, gmail, onChange, disabled }: Controls) {
           <label key={target.key} className="flex items-center gap-2 text-sm">
             <Checkbox
               checked={checked}
-              disabled={disabled || (gmail && row.disposition === "trash")}
+              disabled={disabled || (gmail && !remoteCopies && row.disposition === "trash")}
               aria-label={t("triage.copyTo", { label: target.label, subject: row.item.subject })}
               onCheckedChange={(next) => {
                 const copyTo = next === true ? [...row.copyTo, target.key] : row.copyTo.filter((k) => k !== target.key)
@@ -89,10 +91,10 @@ function TargetsView({ row, targets, gmail, onChange, disabled }: Controls) {
   )
 }
 
-function DispositionSelect({ row, trashFolder, gmail, onChange, disabled }: Controls) {
+function DispositionSelect({ row, trashFolder, gmail, remoteCopies, onChange, disabled }: Controls) {
   const { t } = useTranslation()
   const { item } = row
-  const blocked = trashBlocked(row, gmail)
+  const blocked = trashBlocked(row, gmail, remoteCopies)
   return (
     <select
       className={selectClass}

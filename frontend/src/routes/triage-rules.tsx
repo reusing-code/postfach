@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { useAccount } from "@/hooks/use-accounts"
+import { useAccount, useAccounts } from "@/hooks/use-accounts"
 import { usePageTitle } from "@/hooks/use-page-title"
 import { useCreateTriageRule, useDeleteTriageRule, useTriageRules, useUpdateTriageRule } from "@/hooks/use-triage"
 import { formatDateTime } from "@/lib/format"
@@ -34,7 +34,11 @@ export function TriageRulesPage({ accountId }: { accountId: string }) {
   const createRule = useCreateTriageRule(accountId)
   const updateRule = useUpdateTriageRule(accountId)
   const deleteRule = useDeleteTriageRule(accountId)
-  const targets = useMemo(() => targetsOf(account.data?.triage), [account.data?.triage])
+  const accounts = useAccounts()
+  const copyAccountId = account.data?.triage?.copyAccountId ?? ""
+  const copyAccountGone =
+    copyAccountId !== "" && accounts.data !== undefined && !accounts.data.some((a) => a.id === copyAccountId && a.kind === "imap")
+  const targets = useMemo(() => targetsOf(account.data?.triage, copyAccountGone), [account.data?.triage, copyAccountGone])
 
   // The rule being edited, or "new"; null while the dialog is closed.
   const [editing, setEditing] = useState<TriageRule | "new" | null>(null)

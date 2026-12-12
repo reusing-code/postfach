@@ -205,6 +205,43 @@ describe("TriagePage", () => {
     expect(within(dialog).getByText(/proposed for the archive instead/)).toBeInTheDocument()
   })
 
+  it("allows copies with Trash on Gmail when they go into a copy mailbox", async () => {
+    const copiedHere: TriageItem = { ...note, uid: 15, subject: "Copied here", copiedBefore: true, copiedInMailbox: true }
+    const copiedThere: TriageItem = { ...note, uid: 16, subject: "Copied there", copiedBefore: true, copiedInMailbox: false }
+    mockApi(routes({
+      "POST /accounts/acc-1/triage": {
+        ...proposal, gmail: true, copyAccount: { id: "acc-2", name: "Plain IMAP" },
+        destinations: [{ folder: "Paperless", exists: false, remote: true }, { folder: "Kontor", exists: false, remote: true }, { folder: "Trash", exists: true }],
+        items: [invoice, ad, copiedHere, copiedThere],
+      },
+    }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await analyze(user)
+    expect(screen.getByText(/Copies go to the folders of the mailbox Plain IMAP/)).toBeInTheDocument()
+    expect(screen.queryByText(/This is a Gmail mailbox/)).toBeNull()
+
+    const trashOf = (subject: string) => within(screen.getAllByLabelText(`Action for: ${subject}`)[0]).getByRole("option", { name: /Move to Trash/ })
+    expect(trashOf("<b>Invoice</b> 42")).toBeEnabled()
+    expect(trashOf("Copied there")).toBeEnabled()
+    // A label copy from before the switch still blocks Trash.
+    expect(trashOf("Copied here")).toBeDisabled()
+    for (const box of screen.getAllByLabelText("Copy to Paperless: Big sale")) expect(box).toBeEnabled()
+
+    await user.selectOptions(screen.getAllByLabelText("Action for: <b>Invoice</b> 42")[0], "trash")
+    await user.click(screen.getByRole("button", { name: "Review and apply" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).getByText("Copies go into these folders of Plain IMAP (created there if missing):")).toBeInTheDocument()
+    expect(within(dialog).getByText("Paperless")).toBeInTheDocument()
+    expect(within(dialog).queryByText("These folders will be created:")).toBeNull()
+  })
+
+  it("warns when the copy mailbox no longer exists", async () => {
+    mockApi(routes({ "POST /accounts/acc-1/triage": { ...proposal, targets: [], copyAccountMissing: true, items: [note] } }))
+    const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)
+    await user.click(await screen.findByRole("button", { name: "Analyze inbox" }))
+    expect(await screen.findByText(/The mailbox for the copy targets no longer exists/)).toBeInTheDocument()
+  })
+
   it("does not restrict copies and Trash on other servers", async () => {
     mockApi(routes({ "POST /accounts/acc-1/triage": { ...proposal, items: [invoice, ad] } }))
     const { user } = renderWithRouter(<TriagePage accountId="acc-1" />)

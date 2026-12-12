@@ -100,7 +100,8 @@
     "connection_lost": "Die Verbindung zum Server wurde unterbrochen.",
     "rule_exists": "Eine Regel mit diesem Absender und Betreff gibt es schon.",
     "rule_limit": "Dieses Postfach hat bereits die Höchstzahl von 500 Regeln.",
-    "unknown_target": "Ein Kopierziel der Regel ist für dieses Postfach nicht eingerichtet."
+    "unknown_target": "Ein Kopierziel der Regel ist für dieses Postfach nicht eingerichtet.",
+    "invalid_copy_account": "Das Postfach für die Kopierziele muss ein anderes IMAP-Postfach von dir sein."
   },
   "accounts": {
     "create": "Postfach hinzufügen",
@@ -188,7 +189,14 @@
         "labelTooLong": "Die Bezeichnung ist zu lang (höchstens 50 Zeichen).",
         "tooManyTargets": "Höchstens 10 Kontor-Ordner.",
         "patternInvalid": "In geschweiften Klammern nur {year} verwenden."
-      }
+      },
+      "copyAccount": "Kopierziele in",
+      "copyAccountSelf": "Diesem Postfach",
+      "copyAccountGone": "(Postfach existiert nicht mehr)",
+      "copyAccountHint": "Die Paperless- und Kontor-Ordner sind Ordner dieses Postfachs. Wähle ein anderes Postfach von dir, um stattdessen in dessen Ordner zu kopieren (nützlich bei Gmail, wo eine Kopie nur ein Label ist).",
+      "copyAccountHintOther": "Die Paperless- und Kontor-Ordner sind Ordner von {{name}}. Die Triage lädt dort eine Kopie jeder Mail hoch (ungelesen, mit ihrem ursprünglichen Datum), bevor sie sie hier verschiebt. {{name}} darf deaktiviert sein.",
+      "copyAccountGoneHint": "Das Postfach für die Kopierziele existiert nicht mehr. Die Triage bietet keine Kopien an, bis du ein anderes wählst.",
+      "loadCopyFolders": "Ordner von {{name}} laden"
     }
   },
   "runs": {
@@ -364,7 +372,8 @@
       "archived": "{{count}} nach {{folder}} verschoben",
       "trashed": "{{count}} in den Papierkorb verschoben ({{folder}})",
       "create": "Diese Ordner werden angelegt:",
-      "confirm": "{{count}} Änderungen anwenden"
+      "confirm": "{{count}} Änderungen anwenden",
+      "remote": "Kopien gehen in diese Ordner von {{name}} (dort angelegt, falls sie fehlen):"
     },
     "outcome": {
       "succeeded": "Angewendet.",
@@ -404,7 +413,10 @@
       "expunge_failed": "kopiert, aber das Original ließ sich nicht entfernen",
       "connection_lost": "die Verbindung wurde unterbrochen",
       "shutting_down": "der Server wurde gerade angehalten",
-      "gmail_copy_trash": "bei Gmail würde der Papierkorb auch die Kopien entfernen"
+      "gmail_copy_trash": "bei Gmail würde der Papierkorb auch die Kopien entfernen",
+      "copy_account_unavailable": "das Postfach für die Kopien war nicht erreichbar",
+      "too_large": "die Mail ist zu groß zum Kopieren",
+      "fetch_failed": "der Server hat die Mail für die Kopie nicht herausgegeben"
     },
     "makeRule": "Daraus eine Regel machen",
     "makeRuleFor": "Regel für {{sender}} erstellen: {{subject}}",
@@ -468,6 +480,8 @@
       "gmailCopyTrash": "Bei Gmail würde der Papierkorb auch die Kopien entfernen: Mails, auf die diese Regel passt, werden stattdessen zum Archivieren vorgeschlagen."
     },
     "introRules": "Die Triage arbeitet am echten Posteingang des Postfachs, unabhängig vom Postfach-Archiv, und berührt das Archiv nie. Deine Regeln schlagen für jede passende Mail Kopien in deine Paperless- und Kontor-Ordner vor und, sie zu behalten, abzulegen oder zu löschen; die übrigen Mails bleiben im Posteingang. Löschen heißt immer: in den Papierkorb verschieben. Nichts ändert sich, bevor du einen Stapel bestätigst. Führe sie vor einem Backup aus, damit Gelöschtes nie ins Archiv gelangt.",
-    "analyzingRules": "Posteingang wird gelesen und deine Regeln angewendet."
+    "analyzingRules": "Posteingang wird gelesen und deine Regeln angewendet.",
+    "copyAccount": "Kopien gehen in die Ordner des Postfachs {{name}}: Jede Mail wird dort ungelesen hochgeladen, bevor sie hier verschoben wird.",
+    "copyAccountMissing": "Das Postfach für die Kopierziele existiert nicht mehr, deshalb werden keine Kopien angeboten. Wähle in den Postfach-Einstellungen ein anderes."
   }
 }

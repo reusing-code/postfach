@@ -46,6 +46,18 @@ describe("TriageRulesPage", () => {
     expect(container.querySelector("div.hidden.md\\:block")).not.toBeNull()
   })
 
+  it("counts the targets of a deleted copy mailbox as removed", async () => {
+    const withCopy: Account = { ...account, triage: { ...account.triage!, copyAccountId: "acc-9" } }
+    const plain: Account = { ...account, id: "acc-9", name: "Plain IMAP" }
+    mockApi(routes({ "GET /accounts/acc-1": withCopy, "GET /accounts": { items: [withCopy] } }))
+    renderWithRouter(<TriageRulesPage accountId="acc-1" />)
+    expect((await screen.findAllByText("2 copy targets no longer exist")).length).toBeGreaterThan(0)
+
+    mockApi(routes({ "GET /accounts/acc-1": withCopy, "GET /accounts": { items: [withCopy, plain] } }))
+    renderWithRouter(<TriageRulesPage accountId="acc-1" />)
+    expect((await screen.findAllByText("1 copy target no longer exists")).length).toBeGreaterThan(0)
+  })
+
   it("shows an empty state", async () => {
     mockApi(routes({ "GET /accounts/acc-1/triage/rules": { items: [] } }))
     renderWithRouter(<TriageRulesPage accountId="acc-1" />)

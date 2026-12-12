@@ -23,8 +23,9 @@ const BATCH = 200
 type View = Omit<Proposal, "items">
 
 function mergeDestinations(a: TriageDestination[], b: TriageDestination[]): TriageDestination[] {
-  const known = new Map(a.map((d) => [d.folder, d]))
-  for (const d of b) known.set(d.folder, d)
+  const key = (d: TriageDestination) => `${d.remote ? "remote" : "local"}:${d.folder}`
+  const known = new Map(a.map((d) => [key(d), d]))
+  for (const d of b) known.set(key(d), d)
   return [...known.values()]
 }
 
@@ -146,7 +147,19 @@ export function TriagePage({ accountId }: { accountId: string }) {
           {t("triage.trashInBackup")}
         </p>
       )}
-      {view?.gmail && (
+      {view?.copyAccount && (
+        <p role="note" className="flex items-start gap-2 text-sm text-muted-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          {t("triage.copyAccount", { name: view.copyAccount.name })}
+        </p>
+      )}
+      {view?.copyAccountMissing && (
+        <p role="alert" className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          {t("triage.copyAccountMissing")}
+        </p>
+      )}
+      {view?.gmail && !view.copyAccount && (
         <p role="note" className="flex items-start gap-2 text-sm text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {t("triage.gmail")}
@@ -188,6 +201,7 @@ export function TriagePage({ accountId }: { accountId: string }) {
             targets={view.targets}
             trashFolder={view.trashFolder}
             gmail={view.gmail}
+            remoteCopies={!!view.copyAccount}
             onChange={change}
             onMakeRule={(row) => setRuleDraft(ruleFromRow(row))}
             disabled={busy}
@@ -213,6 +227,7 @@ export function TriagePage({ accountId }: { accountId: string }) {
           trashFolder={view.trashFolder}
           trashInBackup={view.trashInBackup}
           destinations={view.destinations}
+          copyAccountName={view.copyAccount?.name}
           onConfirm={confirm}
         />
       )}
@@ -222,7 +237,7 @@ export function TriagePage({ accountId }: { accountId: string }) {
           open={ruleDraft !== null}
           onOpenChange={(open) => { if (!open) setRuleDraft(null) }}
           targets={view.targets}
-          gmail={view.gmail}
+          gmail={view.gmail && !view.copyAccount}
           initial={ruleDraft}
           onSubmit={saveRule}
         />

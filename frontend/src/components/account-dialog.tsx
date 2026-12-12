@@ -12,7 +12,7 @@ import { TriageSettingsFields } from "@/components/triage-settings-fields"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { useDialogSubmit } from "@/hooks/use-dialog-submit"
-import { useLoadFolders, useTestConnection } from "@/hooks/use-accounts"
+import { useAccounts, useLoadFolders, useTestConnection } from "@/hooks/use-accounts"
 import { errorMessage } from "@/lib/error-codes"
 import { DEFAULT_ARCHIVE_PATTERN, accountFormSchema, importAccountFormSchema } from "@/types/account"
 import type { Account, AccountFormData, AccountInput, ConnectionInput, ImportAccountInput, TriageSettings } from "@/types/account"
@@ -39,6 +39,7 @@ function defaults(account?: Account | null): AccountFormData {
       kontorFolders: account?.triage?.kontorFolders ?? [],
       archivePattern: account?.triage?.archivePattern || DEFAULT_ARCHIVE_PATTERN,
       trashFolder: account?.triage?.trashFolder ?? "",
+      copyAccountId: account?.triage?.copyAccountId ?? "",
     },
   }
 }
@@ -52,7 +53,14 @@ function triageInput(triage: AccountFormData["triage"]): TriageSettings {
       .filter((k) => k.label !== "" || k.folder !== ""),
     archivePattern: triage.archivePattern.trim(),
     trashFolder: triage.trashFolder.trim(),
+    copyAccountId: triage.copyAccountId,
   }
+}
+
+// The connection of a stored mailbox: "Load folders" of the copy mailbox
+// uses its stored password.
+function storedConnection(account: Account): ConnectionInput {
+  return { accountId: account.id, host: account.host, port: account.port, security: account.security || "tls", username: account.username }
 }
 
 // The server only reuses the stored password for the stored connection.
@@ -74,18 +82,28 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
   })
   const testConnection = useTestConnection()
   const folders = useLoadFolders()
+  const copyFolders = useLoadFolders()
+  const accounts = useAccounts()
   const { reset: resetTest } = testConnection
   const { reset: resetFolders } = folders
+  const { reset: resetCopyFolders } = copyFolders
 
   useEffect(() => {
     if (open) {
       form.reset(defaults(account))
       resetTest()
       resetFolders()
+      resetCopyFolders()
     }
-  }, [open, account, form, resetTest, resetFolders])
+  }, [open, account, form, resetTest, resetFolders, resetCopyFolders])
 
-  const [security] = useWatch({ control: form.control, name: ["security"] })
+  const [security, copyAccountId] = useWatch({ control: form.control, name: ["security", "triage.copyAccountId"] })
+  // Folders loaded for one copy mailbox are no suggestions for another.
+  useEffect(() => {
+    resetCopyFolders()
+  }, [copyAccountId, resetCopyFolders])
+  const copyCandidates = (accounts.data ?? []).filter((a) => a.kind === "imap" && a.id !== account?.id)
+  const copyAccount = copyCandidates.find((a) => a.id === copyAccountId)
   const handleSubmit = useDialogSubmit(onSubmit, onOpenChange)
 
   // The password is only sent when typed; an edit without one keeps the stored password.
@@ -236,6 +254,13 @@ export function AccountDialog({ open, onOpenChange, account, onSubmit }: Account
                     value={field.value}
                     onChange={field.onChange}
                     folders={folders.data}
+                    copyAccounts={copyCandidates.map((a) => ({ id: a.id, name: a.name }))}
+                    copyFolders={copyAccount && {
+                      folders: copyFolders.data,
+                      load: () => copyFolders.mutate(storedConnection(copyAccount)),
+                      pending: copyFolders.isPending,
+                      error: copyFolders.isError ? errorMessage(copyFolders.error) : undefined,
+                    }}
                     labelErrors={(errors?.kontorFolders ?? []).map((e) => translatedMessage(e?.label?.message))}
                     patternError={translatedMessage(errors?.archivePattern?.message)}
                   />

@@ -23,15 +23,17 @@ interface TriagePreviewDialogProps {
   trashFolder: string | null
   trashInBackup: boolean
   destinations: TriageDestination[]
+  // The copy mailbox the target folders belong to, when not this mailbox.
+  copyAccountName?: string
   // Only this confirmation sends the apply request; the dialog stays open
   // until the returned promise settles.
   onConfirm: () => Promise<unknown>
 }
 
-export function TriagePreviewDialog({ open, onOpenChange, rows, targets, trashFolder, trashInBackup, destinations, onConfirm }: TriagePreviewDialogProps) {
+export function TriagePreviewDialog({ open, onOpenChange, rows, targets, trashFolder, trashInBackup, destinations, copyAccountName, onConfirm }: TriagePreviewDialogProps) {
   const { t } = useTranslation()
   const [pending, setPending] = useState(false)
-  const summary = summarize(rows, targets, trashFolder, destinations)
+  const summary = summarize(rows, targets, trashFolder, destinations, copyAccountName !== undefined)
 
   async function handleConfirm(event: MouseEvent) {
     event.preventDefault()
@@ -69,6 +71,16 @@ export function TriagePreviewDialog({ open, onOpenChange, rows, targets, trashFo
             <p className="font-medium">{t("triage.preview.create")}</p>
             <ul className="list-disc pl-5">
               {summary.create.map((folder) => (
+                <li key={folder} className="break-all">{folder}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {summary.remoteTargets.length > 0 && (
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">{t("triage.preview.remote", { name: copyAccountName ?? "" })}</p>
+            <ul className="list-disc pl-5">
+              {summary.remoteTargets.map((folder) => (
                 <li key={folder} className="break-all">{folder}</li>
               ))}
             </ul>
