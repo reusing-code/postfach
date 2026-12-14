@@ -8,6 +8,8 @@ Follow the [repository documentation guidance](../AGENTS.md#documentation-mainte
 
 ## Commands
 
+The root `nix develop` shell provides Go, Task, Air and golangci-lint (see `docs/development.md`).
+
 - `task dev` — Start with Air (live reload, `serve`), sets `CORS_ORIGIN` for the frontend dev server
 - `task clean-db` — Delete the local dev data directory (`./data`)
 - `task build` — Build the binary `./postfach`

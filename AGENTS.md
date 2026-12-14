@@ -15,6 +15,8 @@ Keep the root `README.md` a short product overview and quick start. Document end
 - **golangci-lint** — the version in `.tool-versions` (`task lint` warns on a mismatch)
 - **Docker + Docker Compose** (optional) — For the container build and deployment
 
+Alternatively, `nix develop` (or direnv with `.envrc`) provides Go, Bun, Task, Air and golangci-lint from the nixpkgs revision in `flake.lock`; these can be a patch release off the pins above, which stay the source of truth for CI (see `docs/development.md`).
+
 ## Commands (from repo root)
 
 - `task dev` — Start backend (Air) + frontend (Vite) concurrently
@@ -36,6 +38,7 @@ See `frontend/AGENTS.md` and `backend/AGENTS.md` for per-project commands.
 - `.forgejo/workflows/ci.yml` — CI (Forgejo Actions), see below
 - `ci/` — CI image (`ci/Dockerfile`) and helper scripts (`ci/versions`, `ci/retry`, `ci/base-images`, `ci/release-notes`, `ci/publish-release`)
 - `.tool-versions` — golangci-lint version pin
+- `flake.nix` / `flake.lock` / `.envrc` — Nix dev shell for local development (not used by CI or the Docker build)
 - `docs/` — `api.md`, `self-hosting.md`, `development.md`, `releases.md`
 
 ## CI

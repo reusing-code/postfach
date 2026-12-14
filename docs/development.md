@@ -11,6 +11,8 @@
 
 Each tool version has one source; CI (`.forgejo/workflows/ci.yml`) and the Docker build read the same files through `ci/versions`.
 
+With [Nix](https://nixos.org) (flakes enabled), `nix develop` gives you a shell with all of these tools except Docker, plus `git`, `curl` and `jq` for the `ci/` scripts; with [direnv](https://direnv.net) and [nix-direnv](https://github.com/nix-community/nix-direnv), `direnv allow` loads it whenever you enter the repository. The tools come from the nixpkgs revision in [flake.lock](../flake.lock), not from the pins above, so they can be a patch release ahead of CI (`task lint` warns about golangci-lint); `nix flake update` moves to a newer nixpkgs.
+
 ## Setup
 
 ```sh

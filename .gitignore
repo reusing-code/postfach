@@ -16,6 +16,9 @@ Thumbs.db
 .env.*
 !.env.example
 
+# direnv
+.direnv/
+
 # Backend
 backend/postfach
 backend/tmp/
